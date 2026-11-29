@@ -42,7 +42,8 @@ test("admin can remove subjects and exams with cancellation and historical-safe 
 test("tutor schedule shows dated class sessions and weekly free hours", async ({ page }) => {
   await login(page,"chau");
   const profile = await (await page.request.get("/api/tutor/profile")).json();
-  const date = new Date(Date.now()+86400000).toISOString().slice(0,10);
+  // Today in Vietnam: the week view opens on this week, while "tomorrow" is next week on a Sunday.
+  const date = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
   const starts_at = `${date}T10:30:00+07:00`;
   const session = {id:9001,title:"Toán — Học sinh lịch thử",color:"blue",status:"confirmed",starts_at,minutes:60,kind:"lesson"};
   await page.route("**/api/schedule?**",route=>route.fulfill({json:[session]}));

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, useApp } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { celebrate } from "@/lib/celebrate";
+import { safeJoinUrl } from "@/lib/lesson-countdown";
 import type { ClassSession } from "@/lib/types";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
@@ -33,6 +34,8 @@ export function SessionActions({ s, onChanged, compact = false }: { s: ClassSess
     [reason, setReason] = useState("");
   const tutor = user?.id === s.tutor_id, now = Date.now(), ended = endOf(s) <= now, started = Date.parse(s.starts_at) <= now;
   const mineConfirmed = tutor ? s.tutor_confirmed_at : s.student_confirmed_at;
+  // Kept until the lesson ends, so someone who is late can still get in.
+  const joinUrl = s.mode === "online" && !ended ? safeJoinUrl(s.meeting_url) : null;
   async function call(key: string, path: string, method = "POST", body?: unknown, target?: HTMLElement) {
     setBusy(key);
     try {
@@ -57,8 +60,8 @@ export function SessionActions({ s, onChanged, compact = false }: { s: ClassSess
     );
   return (
     <div className="session-actions" data-compact={compact || undefined}>
-      {!started && s.meeting_url && s.mode === "online" && (
-        <Button asChild size="sm" variant="outline"><a href={s.meeting_url} target="_blank" rel="noopener noreferrer"><Video data-icon="inline-start" />{t("Vào phòng học")}</a></Button>
+      {joinUrl && (
+        <Button asChild size="sm" variant="outline"><a href={joinUrl} target="_blank" rel="noopener noreferrer"><Video data-icon="inline-start" />{t("Vào phòng học")}</a></Button>
       )}
       {ended && !mineConfirmed && (
         <Button size="sm" disabled={!!busy} onClick={(e) => call("confirm", `/sessions/${s.id}/confirm`, "POST", undefined, e.currentTarget)}>

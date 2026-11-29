@@ -1917,4 +1917,10 @@ export const enMore: Record<string, string> = {
   "Việc học của con": "Your child's learning",
   "Chuông việc học của con": "Bell: your child's learning",
   "Phụ huynh được báo khi buổi học bị hủy, dời hoặc báo vấn đề, khi có đề nghị, gia hạn, gói kết thúc và khi bạn rút tiền. Thông báo không kèm tin nhắn, đánh giá riêng hay lý do bạn báo vấn đề.": "A linked parent is told when a lesson is cancelled, moved or reported, and about offers, renewals, ended packages and your withdrawals. These notices never include your messages, private ratings or report reasons.",
+  "Bắt đầu sau {n} phút": "Starts in {n} min",
+  "Bắt đầu sau {time}": "Starts in {time}",
+  "Còn {n} phút": "{n} min left",
+  "Chưa có link phòng học": "No lesson link yet",
+  "Buổi học sắp bắt đầu": "Your lesson is about to start",
+  "Buổi học đã bắt đầu": "Your lesson has started",
 };

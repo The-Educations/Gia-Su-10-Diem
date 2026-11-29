@@ -42,6 +42,8 @@ test("an accepted offer opens a class with lessons on the calendar, materials an
   await expect(student.locator(".cal-popover")).toContainText(nam.name ?? "");
   await expect(student.locator(".cal-popover").getByRole("button", { name: "Hủy buổi" })).toBeVisible();
   await student.keyboard.press("Escape");
+  // On a Sunday the "Sau" above moved to next week, whose month may not contain today.
+  await student.getByRole("button", { name: "Hôm nay" }).click();
   await student.getByRole("button", { name: "Tháng" }).click();
   await expect(student.locator(".cal-month-cell[data-today]")).toBeVisible();
   for (const width of [360, 820]) {
