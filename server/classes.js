@@ -451,7 +451,7 @@ export function registerClasses(app, db, auth, audit) {
   });
   app.patch("/api/classes/:id", auth("tutor"), (req, res) => {
     const c = ownClass(req);
-    const d = z.object({ title: z.string().trim().min(2).max(120), meeting_url: z.union([z.literal(""), z.url().max(500)]), color: z.enum(COLORS) }).partial().parse(req.body);
+    const d = z.object({ title: z.string().trim().min(2).max(120), meeting_url: z.union([z.literal(""), z.url().max(500).refine((u) => u.startsWith("https://"), "Dùng liên kết https.")]), color: z.enum(COLORS) }).partial().parse(req.body);
     run(db, "UPDATE classes SET title=COALESCE(?,title),meeting_url=COALESCE(?,meeting_url),color=COALESCE(?,color) WHERE id=?", d.title ?? null, d.meeting_url ?? null, d.color ?? null, c.id);
     res.json({ ok: true });
   });

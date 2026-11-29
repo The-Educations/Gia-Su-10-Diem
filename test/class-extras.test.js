@@ -70,3 +70,22 @@ test("class extras: notes, assignments, posts, badges and ICS", async (t) => {
   const notification = one(db, "SELECT * FROM notifications WHERE kind='assignment_new' ORDER BY id DESC LIMIT 1"); assert.ok(notification);
   run(db, "DELETE FROM notifications WHERE id=?", notification.id);
 });
+
+test("class meeting link must be https", async (t) => {
+  const { client } = await fixture(t), tutor = client();
+  await tutor.login("chau");
+  const range = `from=${new Date(Date.now() - 86400000).toISOString()}&to=${new Date(Date.now() + 30 * 86400000).toISOString()}`;
+  const rows = (await tutor.req(`/schedule?${range}`)).data;
+  assert.ok(rows.length, "the demo tutor has upcoming lessons");
+  const classId = rows[0].class_id;
+  const save = (meeting_url) => tutor.req(`/classes/${classId}`, "PATCH", { meeting_url });
+  const stored = async () => (await tutor.req(`/schedule?${range}`)).data.find((s) => s.class_id === classId).meeting_url;
+  for (const bad of ["javascript:alert(1)", "data:text/html,hi", "http://meet.example.com/x"]) {
+    const res = await save(bad);
+    assert.equal(res.status, 400, `${bad} → ${JSON.stringify(res.data)}`);
+  }
+  assert.equal((await save("https://meet.google.com/abc-defg-hij")).status, 200);
+  assert.equal(await stored(), "https://meet.google.com/abc-defg-hij");
+  assert.equal((await save("")).status, 200);
+  assert.equal(await stored(), "");
+});
