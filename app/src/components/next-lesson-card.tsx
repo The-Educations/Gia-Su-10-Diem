@@ -46,6 +46,8 @@ export function NextLessonCard({ rows, tutor, onEdge, empty }: {
 
   const joinable = next.mode === "online" && (phase === "ready" || phase === "live");
   const url = safeJoinUrl(next.meeting_url);
+  // Only the ticking digits get fixed-width figures: on the whole line they also widen Lora's spaces.
+  const [beforeClock, afterClock] = t("Bắt đầu sau {time}", { time: "\u0000" }).split("\u0000");
   return (
     <div className="today-next" data-color={next.color} data-phase={phase}>
       <span><CalendarDays aria-hidden="true" />{t(tutor ? "Buổi dạy tiếp theo" : "Buổi học tiếp theo")}</span>
@@ -53,7 +55,7 @@ export function NextLessonCard({ rows, tutor, onEdge, empty }: {
         <strong>
           {phase === "later" && `${dayOf(next.starts_at)} · ${timeOf(next.starts_at)}`}
           {phase === "soon" && t("Bắt đầu sau {n} phút", { n: minutesLeft(start - now) })}
-          {phase === "ready" && <time dateTime={next.starts_at}>{t("Bắt đầu sau {time}", { time: formatClock(start - now) })}</time>}
+          {phase === "ready" && <>{beforeClock}<time dateTime={next.starts_at}>{formatClock(start - now)}</time>{afterClock}</>}
           {phase === "live" && <><span className="today-next-dot" aria-hidden="true" />{t("Đang diễn ra")}</>}
         </strong>
         <small>

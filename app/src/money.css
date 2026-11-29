@@ -426,7 +426,7 @@
 .today-next-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .today-next-link:focus-visible { outline: none; }
 .today-next:has(.today-next-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
-.today-next strong { font-variant-numeric: tabular-nums; }
+.today-next strong time { font-variant-numeric: tabular-nums; }
 .today-next-join { position: relative; z-index: 1; justify-self: start; margin-top: 8px; min-height: 44px; }
 .today-next .today-next-hint { opacity: 0.75; }
 .today-next .today-next-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--primary); vertical-align: middle; animation: today-next-pulse 1.6s ease-in-out infinite; }
