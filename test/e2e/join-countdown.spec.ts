@@ -105,10 +105,10 @@ test.describe.serial("countdown and join button", () => {
     await setLink(tutor, LINK);
     await page.clock.fastForward(3 * MIN);
     await expect(card.getByRole("link", { name: "Vào phòng học" })).toHaveAttribute("href", LINK);
-    // Lessons last 60 minutes; the next one is a day later.
+    // Lessons last 60 minutes. Whatever comes next on the shared database is hours away.
     await page.clock.fastForward(75 * MIN);
     await expect(card).toHaveAttribute("data-phase", "later");
-    await expect(card).toContainText(TITLE);
+    await expect(card.getByRole("link", { name: "Vào phòng học" })).toHaveCount(0);
     await tc.close();
   });
 
