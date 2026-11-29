@@ -420,6 +420,18 @@
 .today-next svg { width: 16px; height: 16px; }
 .today-next strong { font: 500 26px/1.2 "Lora", serif; }
 .today-next small { font-size: 14px; opacity: 0.85; }
+/* The whole card opens the class; the join button sits above that stretched link. */
+.today-next { position: relative; }
+.today-next-link { display: grid; gap: 4px; color: inherit; }
+.today-next-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.today-next-link:focus-visible { outline: none; }
+.today-next:has(.today-next-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.today-next strong { font-variant-numeric: tabular-nums; }
+.today-next-join { position: relative; z-index: 1; justify-self: start; margin-top: 8px; min-height: 44px; }
+.today-next .today-next-hint { opacity: 0.75; }
+.today-next .today-next-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--primary); vertical-align: middle; animation: today-next-pulse 1.6s ease-in-out infinite; }
+@keyframes today-next-pulse { 50% { opacity: 0.35; } }
+@media (max-width: 760px) { .today-next-join { justify-self: stretch; } }
 .today-stats { display: grid; gap: 10px; }
 .today-stats a { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 14px; }
 .today-stats a:hover { background: var(--muted); }
@@ -439,7 +451,7 @@
 .today-list .text-link svg { width: 14px; height: 14px; }
 .today-child-balance { font-variant-numeric: tabular-nums; font-weight: 600; }
 @media (max-width: 760px) { .today-panel { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .today-next { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .today-next { transition: none; } .today-next .today-next-dot { animation: none; } }
 
 .admin-students { display: grid; gap: 16px; }
 .student-checks { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }

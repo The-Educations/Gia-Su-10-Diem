@@ -5,6 +5,8 @@ import { money, useApp, useLoad } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { ClassInfo, ClassSession, Proposal, Wallet as WalletData } from "@/lib/types";
 import { SessionActions, dayOf, endOf, timeOf } from "./session-actions";
+import { NextLessonCard } from "./next-lesson-card";
+import { pickNextLesson } from "@/lib/lesson-countdown";
 import "@/calendar.css";
 import "@/money.css";
 
@@ -24,7 +26,6 @@ export function TodayPanel() {
   const now = Date.now(), rows = schedule.data || [];
   const toConfirm = rows.filter((s) => endOf(s) <= now && s.outcome === "pending" && !(tutor ? s.tutor_confirmed_at : s.student_confirmed_at))
     .filter((s, i, a) => a.findIndex((x) => x.id === s.id) === i);
-  const next = rows.filter((s) => endOf(s) > now && s.status === "scheduled").sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
   // Parents have no lessons of their own: surface the child's next class instead.
   const childNext = parent
     ? (family.data?.children || [])
@@ -34,25 +35,24 @@ export function TodayPanel() {
   const answer = (proposals.data || []).filter((p) => p.status === "pending" && p.incoming);
   const ending = (classes.data || []).flatMap((c) => c.members.filter((m) => m.status === "active" && m.sessions_total - m.done <= 2).map((m) => ({ c, m })));
   const w = wallet.data;
+  const noLesson = (
+    <Link to={tutor ? "/proposals" : "/tutors"} className="today-next" data-color="sand">
+      <span><CalendarDays aria-hidden="true" />{t("Chưa có buổi sắp tới")}</span>
+      <strong>{t(tutor ? "Nhận đề nghị để mở lớp" : parent ? "Tìm gia sư cho con" : "Tìm gia sư và gửi đề nghị")}</strong>
+    </Link>
+  );
   return (
     <section className="today-panel" aria-label={t("Việc cần làm")}>
-      {next ? (
-        <Link to={`/classes/${next.class_id}`} className="today-next" data-color={next.color}>
-          <span><CalendarDays aria-hidden="true" />{t(tutor ? "Buổi dạy tiếp theo" : "Buổi học tiếp theo")}</span>
-          <strong>{dayOf(next.starts_at)} · {timeOf(next.starts_at)}</strong>
-          <small>{next.title}</small>
-        </Link>
-      ) : childNext ? (
-        <Link to="/family" className="today-next" data-color={childNext.color}>
-          <span><CalendarDays aria-hidden="true" />{t("Buổi học tiếp theo")}</span>
-          <strong>{dayOf(childNext.next_at!)} · {timeOf(childNext.next_at!)}</strong>
-          <small>{childNext.title}</small>
-        </Link>
+      {parent && !pickNextLesson(rows, now) ? (
+        childNext ? (
+          <Link to="/family" className="today-next" data-color={childNext.color}>
+            <span><CalendarDays aria-hidden="true" />{t("Buổi học tiếp theo")}</span>
+            <strong>{dayOf(childNext.next_at!)} · {timeOf(childNext.next_at!)}</strong>
+            <small>{childNext.title}</small>
+          </Link>
+        ) : noLesson
       ) : (
-        <Link to={tutor ? "/proposals" : "/tutors"} className="today-next" data-color="sand">
-          <span><CalendarDays aria-hidden="true" />{t("Chưa có buổi sắp tới")}</span>
-          <strong>{t(tutor ? "Nhận đề nghị để mở lớp" : parent ? "Tìm gia sư cho con" : "Tìm gia sư và gửi đề nghị")}</strong>
-        </Link>
+        <NextLessonCard rows={rows} tutor={tutor} onEdge={schedule.reload} empty={noLesson} />
       )}
       <div className="today-stats">
         {w && (
