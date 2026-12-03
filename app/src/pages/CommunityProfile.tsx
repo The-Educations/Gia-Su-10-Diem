@@ -22,6 +22,7 @@ import ActionDialog, {
   type CommunityAction,
 } from "@/components/community/ActionDialog";
 import { useI18n } from "@/lib/i18n";
+import { RoleMark } from "@/components/role-mark";
 
 export default function CommunityProfile() {
   const { t } = useI18n();
@@ -92,7 +93,7 @@ export default function CommunityProfile() {
               />
             </div>
             <div className="member-title">
-              <h1>{p.name_part}</h1>
+              <h1>{p.name_part}<RoleMark role={p.tier} size={28} decorative /></h1>
               <Badge variant="secondary">{tier}</Badge>
               <p>
                 Tham gia tháng {Number(month)}/{year}

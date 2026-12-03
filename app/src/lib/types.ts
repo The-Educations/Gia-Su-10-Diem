@@ -220,6 +220,7 @@ export type AdminData = {
 
 export type Inquiry = {
   id: number;
+  counterpart_role?: "tutor" | "student" | "parent" | null; // the other side, for the role mark
   student_id: number;
   tutor_id: number;
   student_name: string;

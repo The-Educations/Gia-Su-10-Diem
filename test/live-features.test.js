@@ -897,3 +897,31 @@ test("startup repair removes event cards sent by someone outside the conversatio
   repairMisplacedChatEvents(db);
   assert.equal(one(db, "SELECT COUNT(*) n FROM inquiry_messages").n, count, "running it again changes nothing");
 });
+
+// Biểu tượng vai trò: the conversation lists say who the other person is, so the page can show their role mark.
+test("conversation lists give the other side's role: tutor, student, parent, or none for an unapproved tutor", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), parent = client(), tutor = client(), admin = client();
+  const s = await student.login("student"), p = await parent.login("parent"), c = await tutor.login("chau");
+  await admin.login("admin");
+  run(db, "UPDATE users SET learner_type='parent' WHERE id=?", p.id); // the demo "parent" account is seeded as a student
+  for (const who of [student, parent]) {
+    const r = await who.request("/inquiries", "POST", { tutor_id: c.id, body: "Chào cô, em muốn hỏi lịch học tối thứ Ba." });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+  }
+  const tutorSide = (await tutor.request("/inquiries")).data;
+  assert.equal(tutorSide.find((i) => i.student_id === s.id).counterpart_role, "student");
+  assert.equal(tutorSide.find((i) => i.student_id === p.id).counterpart_role, "parent");
+  assert.equal((await student.request("/inquiries")).data.find((i) => i.tutor_id === c.id).counterpart_role, "tutor");
+  // A tutor whose profile is not approved is not called a tutor, so there is no mark.
+  run(db, "UPDATE tutors SET status='pending',published=NULL WHERE user_id=?", c.id);
+  assert.equal((await student.request("/inquiries")).data.find((i) => i.tutor_id === c.id).counterpart_role, null);
+  run(db, "UPDATE tutors SET status='approved' WHERE user_id=?", c.id);
+  // The administrator's support list says who opened each thread.
+  for (const who of [student, parent, tutor]) {
+    const thread = (await who.request("/support")).data[0];
+    assert.equal((await who.request(`/support/${thread.id}/messages`, "POST", { body: "Cho mình hỏi về số dư." })).status, 201);
+  }
+  const owners = Object.fromEntries((await admin.request("/support")).data.map((th) => [th.user_id, th.owner_role]));
+  assert.deepEqual([owners[s.id], owners[p.id], owners[c.id]], ["student", "parent", "tutor"]);
+});
