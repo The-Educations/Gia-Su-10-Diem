@@ -73,7 +73,11 @@ export async function seedShowcase(db, hash) {
     move(db, bao, "offer_hold", { amount: -2200000, held: 2200000, ref: `proposal:${p}` });
     const cid = startClass(db, one(db, "SELECT * FROM proposals WHERE id=?", p));
     const mid = one(db, "SELECT id FROM class_members WHERE class_id=? AND student_id=?", cid, bao)?.id;
-    if (nhi && mid) run(db, "INSERT INTO class_members(class_id,student_id,sessions_total,rate,held) VALUES (?,?,?,?,?)", cid, nhi, 10, 220000, 2200000);
+    if (nhi && mid) {
+      run(db, "INSERT INTO class_members(class_id,student_id,sessions_total,rate,held) VALUES (?,?,?,?,?)", cid, nhi, 10, 220000, 2200000);
+      move(db, nhi, "admin_adjustment", { amount: 2200000, ref: "demo", note: "Số dư ban đầu cho tài khoản mẫu" });
+      move(db, nhi, "offer_hold", { amount: -2200000, held: 2200000, ref: `demo-class:${cid}` });
+    }
     const ses = all(db, "SELECT id FROM class_sessions WHERE class_id=? ORDER BY starts_at", cid);
     const members = all(db, "SELECT id FROM class_members WHERE class_id=?", cid);
     const setSes = (i, at, outcome, note = "") => {
