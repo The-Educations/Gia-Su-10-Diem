@@ -24,6 +24,16 @@ async function fixture(t) {
   return { db, client };
 }
 
+// Upkeep pays confirmed lessons out of held money, so seeded packages must really be held.
+// Without that, class reads answer 402 once a seeded lesson falls in the previous month.
+test("demo class packages are backed by money held in the wallet", async (t) => {
+  const { db } = await fixture(t);
+  const short = db.prepare(`SELECT u.email, SUM(m.held) AS owed, COALESCE(w.held,0) AS held FROM class_members m
+    JOIN users u ON u.id=m.student_id LEFT JOIN wallets w ON w.user_id=m.student_id
+    WHERE m.status='active' GROUP BY m.student_id HAVING SUM(m.held)>COALESCE(w.held,0)`).all();
+  assert.deepEqual(short.map((row) => `${row.email}: holds ${row.held}, packages need ${row.owed}`), []);
+});
+
 test("class extras: notes, assignments, posts, badges and ICS", async (t) => {
   const { db, client } = await fixture(t), tutor = client(), student = client(), outsider = client();
   await tutor.login("chau"); await student.login("student"); await outsider.login("nam");

@@ -1,4 +1,5 @@
 import { all, one, run } from "./db.js";
+import { move } from "./wallet.js";
 
 // Rich class demo data: group/1-1/nearly finished packages, every lesson state,
 // notes, assignments in every workflow state and short class announcements.
@@ -15,7 +16,12 @@ export function seedClassesRich(db, hash) {
     const make = (title, color, minutes, schedule, members, sessionSpecs) => {
       const cid = Number(run(db, "INSERT INTO classes(tutor_id,title,subject_id,mode,area,color,minutes,schedule,meeting_url) VALUES (?,?,?,?,?,?,?,?,?)", chau, title, "toan", "online", "", color, minutes, JSON.stringify(schedule), "https://meet.google.com/demo-lop").lastInsertRowid);
       const mids = new Map();
-      for (const [sid, total, rate] of members) mids.set(sid, Number(run(db, "INSERT INTO class_members(class_id,student_id,sessions_total,rate,held) VALUES (?,?,?,?,?)", cid, sid, total, rate, total * rate).lastInsertRowid));
+      for (const [sid, total, rate] of members) {
+        mids.set(sid, Number(run(db, "INSERT INTO class_members(class_id,student_id,sessions_total,rate,held) VALUES (?,?,?,?,?)", cid, sid, total, rate, total * rate).lastInsertRowid));
+        // The wallet must really hold what the package says it holds, or paying a lesson fails.
+        move(db, sid, "admin_adjustment", { amount: total * rate, ref: "demo", note: "Số dư ban đầu cho tài khoản mẫu" });
+        move(db, sid, "offer_hold", { amount: -total * rate, held: total * rate, ref: `demo-class:${cid}` });
+      }
       const sessions = [];
       for (const [at, status, outcome] of sessionSpecs) {
         const ssid = Number(run(db, "INSERT INTO class_sessions(class_id,starts_at,minutes,status) VALUES (?,?,?,?)", cid, at, minutes, status || "scheduled").lastInsertRowid);
