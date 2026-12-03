@@ -190,10 +190,11 @@
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const get = (url) => fetch(url).then((r) => (r.ok ? r.json() : [])).catch(() => []);
   Promise.all([get("/api/tutors"), get("/api/subjects")]).then(([tutors, subjects]) => {
-    if (!Array.isArray(tutors) || !Array.isArray(subjects)) return;
+    // Without subject names the cards would show raw ids: keep the strip hidden instead.
+    if (!Array.isArray(tutors) || !Array.isArray(subjects) || !subjects.length) return;
     const names = new Map(subjects.map((s) => [s.id, s.name]));
     const picked = tutors
-      .filter((t) => t.photo_url && (local || !t.demo))
+      .filter((t) => t?.photo_url && (local || !t.demo))
       .sort(
         (a, b) =>
           (b.verified?.length || 0) - (a.verified?.length || 0) ||
@@ -246,7 +247,7 @@
       { threshold: 0.15 },
     );
     io.observe(strip);
-  });
+  }).catch(() => {}); // Unexpected data keeps the strip hidden; the rest of the page is unaffected.
 })();
 
 (function initSubjectOptions() {
@@ -290,7 +291,13 @@
   };
   let lang = "vi";
   try { lang = localStorage.getItem("giasu.lang") === "en" ? "en" : "vi"; } catch {}
-  for (const b of document.querySelectorAll(".lang-switch button"))
+  const buttons = [...document.querySelectorAll(".lang-switch button")];
+  // On phones only the other language's button shows, so the pressed one hides: keep focus on the switch.
+  const keepFocus = (pressed) => {
+    if (document.activeElement === pressed && !pressed.getClientRects().length)
+      buttons.find((other) => other !== pressed)?.focus();
+  };
+  for (const b of buttons)
     b.addEventListener("click", () => {
       if (b.dataset.lang === lang) return;
       lang = b.dataset.lang;
@@ -299,12 +306,14 @@
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
         apply(lang);
         observer.takeRecords();
+        keepFocus(b);
         return;
       }
       document.documentElement.classList.add("lang-fading");
       setTimeout(() => {
         apply(lang);
         observer.takeRecords();
+        keepFocus(b);
         requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("lang-fading")));
       }, 150);
     });

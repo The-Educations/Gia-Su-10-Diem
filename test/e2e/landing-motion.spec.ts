@@ -29,16 +29,32 @@ test("header controls never overlap on phones and tablets", async ({ page }) => 
   }
 });
 
-test("hero plays once on load and settles fully drawn", async ({ page }) => {
+// Playwright's toBeVisible() ignores opacity, transform and clip-path, so read the settled styles.
+const settledHero = (page: Page) =>
+  page.evaluate(() => {
+    const css = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+    return {
+      line: css(".hero-line > span").transform,
+      pen: css(".hero-line-pen > em").clipPath,
+      lead: css(".hero .lead").opacity,
+      button: css(".hero .button").opacity,
+      book: css(".hero-book").opacity,
+      ring: css(".teacher-ring path").strokeDashoffset,
+    };
+  });
+const finished = { line: "none", pen: "none", lead: "1", button: "1", book: "1", ring: "0px" };
+
+test("hero plays its sequence on load and settles fully drawn", async ({ page }) => {
   await page.goto("/");
+  // Which keyframes each piece runs, independent of how far they got while the page loaded.
   const names = await page.evaluate(() =>
-    document.getAnimations().map((a) => (a as CSSAnimation).animationName).filter(Boolean),
+    [".hero-line > span", ".hero-line-pen > em", ".hero .lead", ".hero-book", ".teacher-mark", ".teacher-ring path"].map(
+      (s) => getComputedStyle(document.querySelector(s)!).animationName,
+    ),
   );
-  expect(names).toEqual(expect.arrayContaining(["hero-rise", "hero-write", "hero-place", "ring-draw"]));
+  expect(names).toEqual(["hero-rise", "hero-write", "hero-lift", "hero-place", "mark-stamp", "ring-draw"]);
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
-  await expect(page.locator("#hero-title")).toBeVisible();
-  expect(await page.locator(".teacher-ring path").evaluate((e) => getComputedStyle(e).strokeDashoffset)).toBe("0px");
-  expect(await page.locator(".hero .lead").evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
+  expect(await settledHero(page)).toEqual(finished);
 });
 
 test("reduced motion shows the finished hero with no animation", async ({ page }) => {
@@ -48,8 +64,7 @@ test("reduced motion shows the finished hero with no animation", async ({ page }
     document.getAnimations().filter((a) => (a.effect as KeyframeEffect)?.target?.closest?.(".hero")).length,
   );
   expect(running).toBe(0);
-  expect(await page.locator(".teacher-ring path").evaluate((e) => getComputedStyle(e).strokeDashoffset)).toBe("0px");
-  expect(await page.locator("#hero-title").evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
+  expect(await settledHero(page)).toEqual(finished);
 });
 
 test("hero text is readable without JavaScript", async ({ browser }) => {
@@ -57,10 +72,19 @@ test("hero text is readable without JavaScript", async ({ browser }) => {
   const page = await context.newPage();
   await page.goto(test.info().project.use.baseURL + "/");
   await page.waitForTimeout(2300); // let the CSS sequence finish
-  await expect(page.locator("#hero-title")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Tìm gia sư của em" })).toBeVisible();
+  expect(await settledHero(page)).toEqual(finished);
   await expect(page.locator("[data-mentors]")).toBeHidden();
   await context.close();
+});
+
+test("on a phone, switching language keeps keyboard focus on the switch", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  await page.locator(".lang-switch [data-lang='en']").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lang-switch [data-lang='vi']")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lang-switch [data-lang='en']")).toBeFocused();
 });
 
 const tutor = (id: number, extra: Record<string, unknown> = {}) => ({
@@ -84,6 +108,26 @@ test("tutor strip stays hidden with fewer than three tutors", async ({ page }) =
   await page.waitForLoadState("networkidle");
   await expect(page.locator("[data-mentors]")).toBeHidden();
   await expect(page.locator(".mentor-list li")).toHaveCount(0);
+});
+
+test("tutor strip stays hidden when the subject list fails", async ({ page }) => {
+  await page.route("**/api/tutors", (route) => route.fulfill({ json: [tutor(1), tutor(2), tutor(3), tutor(4)] }));
+  await page.route("**/api/subjects", (route) => route.fulfill({ status: 500, json: { error: "down" } }));
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator("[data-mentors]")).toBeHidden();
+});
+
+test("a malformed tutor row never surfaces as a page error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/tutors", (route) => route.fulfill({ json: [null, tutor(1), tutor(2), tutor(3)] }));
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+  // The broken row is skipped; the three valid tutors still show.
+  await expect(page.locator(".mentor-card")).toHaveCount(3);
 });
 
 test("tutor strip shows four real tutors, verified first, linking to their profiles", async ({ page }) => {
