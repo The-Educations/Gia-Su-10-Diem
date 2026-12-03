@@ -1923,4 +1923,8 @@ export const enMore: Record<string, string> = {
   "Chưa có link phòng học": "No lesson link yet",
   "Buổi học sắp bắt đầu": "Your lesson is about to start",
   "Buổi học đã bắt đầu": "Your lesson has started",
+  // Landing page: real tutors under the introduction.
+  "Vài người đồng hành của em": "Meet a few of our tutors",
+  "Xem tất cả gia sư": "See all tutors",
+  "✓ Đã xác minh hồ sơ": "✓ Verified profile",
 };

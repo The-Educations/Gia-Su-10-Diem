@@ -91,16 +91,16 @@ const html = `<!DOCTYPE html>
   <div class='hero-paper'>
     <div class='hero-margin' aria-hidden='true'></div>
     <div class='hero-heading'>
-      <h1 id='hero-title' data-reveal>Học theo cách em.<br><em>Tiến bộ mỗi ngày.</em></h1>
-      <p class='lead' data-reveal>Tìm một người dạy hiểu em.<br> Cùng gỡ từng điều chưa hiểu, vững từng bước đi.</p>
-      <a class='button primary' href='/app/tutors' data-reveal>Tìm gia sư của em ${arrow}</a>
+      <h1 id='hero-title'><span class='hero-line'><span>Học theo cách em.</span></span><span class='hero-line hero-line-pen'><em>Tiến bộ mỗi ngày.</em></span></h1>
+      <p class='lead'>Tìm một người dạy hiểu em.<br> Cùng gỡ từng điều chưa hiểu, vững từng bước đi.</p>
+      <a class='button primary' href='/app/tutors'>Tìm gia sư của em ${arrow}</a>
       <a class='hero-secondary' href='#labs'>Bắt đầu từ môn học <span aria-hidden='true'>↓</span></a>
     </div>
     <div class='hero-objects' aria-hidden='true'>
       ${art("book", "hero-book", "-0.17")}
       ${art("notebook", "hero-notebook", "0.16")}
       ${art("pencil", "hero-pencil", "-0.24")}
-      <span class='teacher-mark' data-parallax='0.12'>10</span>
+      <span class='teacher-mark' data-parallax='0.12'>10<svg class='teacher-ring' viewBox='0 0 120 100' preserveAspectRatio='none' aria-hidden='true'><path pathLength='1' d='M92 14C70 2 26 4 10 30C-2 52 14 84 50 92C84 99 114 80 114 52C114 30 98 16 72 9'/></svg></span>
     </div>
   </div>
 </section>
@@ -109,6 +109,7 @@ const html = `<!DOCTYPE html>
     <h2 id='intro-title' data-reveal>Không chỉ tìm gia sư.<br><em>Tìm cách hiểu nhau.</em></h2>
     <div data-reveal><p class='lead'>Có người cần học chậm lại. Có người muốn đi xa hơn. Một người đồng hành phù hợp sẽ bắt đầu từ chính điều em cần.</p><a class='text-link' href='/app/tutors'>Gặp người đồng hành ${arrow}</a></div>
   </div>
+  <div class='container mentors' data-mentors hidden><div class='mentors-head'><p class='mentors-kicker'>Vài người đồng hành của em</p><a class='text-link' href='/app/tutors'>Xem tất cả gia sư ${arrow}</a></div><ul class='mentor-list'></ul></div>
   <div class='subject-ribbon' aria-hidden='true'><div data-parallax-x='0.13'>Toán học <em>·</em> Ngôn ngữ <em>·</em> Khoa học <em>·</em> Văn chương <em>·</em> Toán học</div></div>
 </section>
 <section class='subjects section-space' id='labs' aria-labelledby='labs-title' data-od-id='labs'>
@@ -178,7 +179,8 @@ const html = `<!DOCTYPE html>
 </body></html>`;
 // Subject names arrive from the API after load, so they ship too.
 const { subjects: catalogSubjects } = await import("../server/catalog.js");
-const extra = new Set(["Tất cả môn học", ...catalogSubjects.map((row) => row[1])]);
+// Written by initMentors() in scripts/site.js, so it is not in the HTML above.
+const extra = new Set(["Tất cả môn học", "✓ Đã xác minh hồ sơ", ...catalogSubjects.map((row) => row[1])]);
 const onPage = Object.fromEntries(Object.entries(dictionary).filter(([vi]) => vi.length > 1 && (extra.has(vi) || html.includes(vi) || html.includes(escape(vi)))));
 fs.writeFileSync("index.html", renderSeo(html.replace("__EN_DICT__", JSON.stringify(onPage).replace(/</g, "\\u003c")), "/"));
 console.log(

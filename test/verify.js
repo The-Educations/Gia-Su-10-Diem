@@ -70,6 +70,18 @@ assert.ok(html.includes("rel='icon' href='/assets/brand-icon-20261031.png'"), 'V
 assert.ok(fs.readFileSync('assets/favicon.ico').readUInt16LE(2) === 1, 'ICO header is valid');
 console.log('✓ Landing sections, artwork and favicon verified.');
 
+// Hero motion runs from CSS on load, so its text never waits for the reveal script.
+const hero = html.split("data-od-id='hero'")[1].split('</section>')[0];
+assert.ok(!hero.includes('data-reveal'), 'Hero content must not depend on scroll reveals');
+assert.ok(hero.includes("class='hero-line hero-line-pen'"), 'Hero title is split into masked lines');
+assert.ok(hero.includes("class='teacher-ring'") && hero.includes("pathLength='1'"), 'The 10 mark is circled by a drawn pen stroke');
+assert.ok(html.includes("data-mentors hidden"), 'Real-tutor strip ships hidden until data arrives');
+assert.ok(html.includes('initMentors'), 'Real-tutor strip initializes');
+const en = JSON.parse(html.match(/window\.__EN=(\{.*?\});/s)[1]);
+for (const vi of ['Vài người đồng hành của em', 'Xem tất cả gia sư', '✓ Đã xác minh hồ sơ'])
+  assert.ok(en[vi], `Missing English for "${vi}"`);
+console.log('✓ Hero motion markup, tutor strip and its English verified.');
+
 // 7. Verify Booking Form & interactive filter
 assert.ok(html.includes('id=\'tutor-booking-form\''), 'Booking form must exist');
 assert.ok(html.includes('id=\'form-subject\''), 'Subject dropdown must exist');

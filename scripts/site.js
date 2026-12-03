@@ -156,13 +156,18 @@
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   if (!("IntersectionObserver" in window) || motion.matches) return;
   const observer = new IntersectionObserver(
-    (entries) =>
+    (entries) => {
+      // Blocks that arrive together appear one after another; a block arriving alone does not wait.
+      let order = 0;
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.dataset.revealed = "true";
-          observer.unobserve(entry.target);
-        }
-      }),
+        if (!entry.isIntersecting) return;
+        const target = entry.target;
+        target.style.transitionDelay = `${Math.min(order++, 5) * 80}ms`;
+        target.addEventListener("transitionend", () => (target.style.transitionDelay = ""), { once: true });
+        target.dataset.revealed = "true";
+        observer.unobserve(target);
+      });
+    },
     { threshold: 0.08 },
   );
   document.documentElement.classList.add("reveal-ready");
@@ -175,6 +180,74 @@
       observer.disconnect();
     }
   });
+})();
+
+// Real tutors under the introduction. Fewer than three, or any failure, keeps the strip hidden.
+(function initMentors() {
+  const strip = document.querySelector("[data-mentors]");
+  if (!strip || !/^https?:$/.test(location.protocol)) return;
+  // Demo accounts only show on a developer's machine.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const get = (url) => fetch(url).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  Promise.all([get("/api/tutors"), get("/api/subjects")]).then(([tutors, subjects]) => {
+    // Without subject names the cards would show raw ids: keep the strip hidden instead.
+    if (!Array.isArray(tutors) || !Array.isArray(subjects) || !subjects.length) return;
+    const names = new Map(subjects.map((s) => [s.id, s.name]));
+    const picked = tutors
+      .filter((t) => t?.photo_url && (local || !t.demo))
+      .sort(
+        (a, b) =>
+          (b.verified?.length || 0) - (a.verified?.length || 0) ||
+          (b.trust?.sort_score || 0) - (a.trust?.sort_score || 0),
+      )
+      .slice(0, 4);
+    if (picked.length < 3) return;
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text) node.textContent = text;
+      return node;
+    };
+    const list = strip.querySelector(".mentor-list");
+    picked.forEach((t, i) => {
+      const li = el("li");
+      li.style.setProperty("--i", i);
+      const card = el("a", "mentor-card");
+      card.href = `/app/tutors/${encodeURIComponent(t.user_id)}`;
+      const frame = el("div", "mentor-photo-wrap");
+      const img = el("img", "mentor-photo");
+      img.alt = "";
+      img.width = img.height = 76;
+      img.decoding = "async";
+      const shown = () => img.setAttribute("data-loaded", "");
+      img.addEventListener("load", shown, { once: true });
+      img.addEventListener("error", shown, { once: true });
+      img.src = t.photo_url;
+      frame.append(img);
+      const body = el("div");
+      const subjectNames = (t.subjects || []).slice(0, 2).map((id) => names.get(id) || id);
+      body.append(
+        el("h3", "", t.name),
+        el("p", "mentor-headline", t.headline || ""),
+        el("p", "mentor-meta", [subjectNames.join(", "), t.education].filter(Boolean).join(" · ")),
+      );
+      if (t.verified?.length) body.append(el("span", "mentor-badge", "✓ Đã xác minh hồ sơ"));
+      card.append(frame, body);
+      li.append(card);
+      list.append(li);
+    });
+    strip.hidden = false;
+    if (!("IntersectionObserver" in window)) return strip.classList.add("is-in");
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        strip.classList.add("is-in");
+        io.disconnect();
+      },
+      { threshold: 0.15 },
+    );
+    io.observe(strip);
+  }).catch(() => {}); // Unexpected data keeps the strip hidden; the rest of the page is unaffected.
 })();
 
 (function initSubjectOptions() {
@@ -218,7 +291,13 @@
   };
   let lang = "vi";
   try { lang = localStorage.getItem("giasu.lang") === "en" ? "en" : "vi"; } catch {}
-  for (const b of document.querySelectorAll(".lang-switch button"))
+  const buttons = [...document.querySelectorAll(".lang-switch button")];
+  // On phones only the other language's button shows, so the pressed one hides: keep focus on the switch.
+  const keepFocus = (pressed) => {
+    if (document.activeElement === pressed && !pressed.getClientRects().length)
+      buttons.find((other) => other !== pressed)?.focus();
+  };
+  for (const b of buttons)
     b.addEventListener("click", () => {
       if (b.dataset.lang === lang) return;
       lang = b.dataset.lang;
@@ -227,12 +306,14 @@
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
         apply(lang);
         observer.takeRecords();
+        keepFocus(b);
         return;
       }
       document.documentElement.classList.add("lang-fading");
       setTimeout(() => {
         apply(lang);
         observer.takeRecords();
+        keepFocus(b);
         requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("lang-fading")));
       }, 150);
     });

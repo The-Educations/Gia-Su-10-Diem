@@ -17,8 +17,9 @@ const moderate: string[] = [];
 test.afterAll(() => { if (moderate.length) console.log("MODERATE:", moderate.join("\n")); });
 
 test("a11y: main pages pass axe with no serious violations", async ({ page }) => {
-  // The landing animates reveals on load — let it paint before scanning.
-  await page.goto("/"); await page.waitForLoadState("networkidle"); await page.waitForTimeout(500);
+  // The landing animates its hero on load: scan only once every animation has settled.
+  await page.goto("/"); await page.waitForLoadState("networkidle");
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
   await axe(page, "landing");
   await page.goto("/app/auth"); await page.waitForLoadState("networkidle"); await axe(page, "auth");
   await login(page, "student");

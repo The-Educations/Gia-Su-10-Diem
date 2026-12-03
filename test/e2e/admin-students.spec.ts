@@ -43,5 +43,7 @@ test("admins review school records in their own tab: zoom, ask for more, verify,
     expect(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   expect(errors).toEqual([]);
+  // The database is shared by every spec: hand profile-student back verified, as the seed left them.
+  expect((await admin.request.patch(`/api/admin/verifications/${me.id}`, { data: { status: "approved" } })).ok()).toBe(true);
   await sc.close(); await ac.close();
 });
