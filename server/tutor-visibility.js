@@ -63,3 +63,12 @@ export function publishedView(raw) {
   const snapshot = JSON.parse(raw);
   return Object.fromEntries(Object.entries(snapshot).map(([field, value]) => [field, JSON_FIELDS.has(field) ? JSON.parse(value) : value]));
 }
+
+// The role mark shown beside a person's name in conversations. A tutor is called a tutor only once their
+// profile is approved (the same rule the community label uses); an unapproved tutor gets no mark at all.
+export function roleMark({ role, learner_type, tutor_status }) {
+  if (role === "admin") return "admin";
+  if (role === "tutor") return tutor_status === "approved" ? "tutor" : null;
+  if (role === "student") return learner_type === "parent" ? "parent" : "student";
+  return null;
+}

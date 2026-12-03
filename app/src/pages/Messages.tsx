@@ -1,5 +1,5 @@
 import { ChatComposer } from "@/components/chat-composer";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarDays, FileText, Pin, Search, ShieldCheck, X } from "lucide-react";
 import { api, useApp, useLoad, dateTime } from "@/lib/api";
@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
 import type { Booking, Inquiry, Message as MessageData, MessageContext } from "@/lib/types";
 import { MessageContextCard } from "@/components/message-context-card";
+import { RoleMark, type RoleId } from "@/components/role-mark";
 import { Page, Heading, Person, State, Blank, Loading, ErrorState } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "@/components/ui/message";
@@ -20,11 +21,20 @@ import {
   MessageScrollerButton,
 } from "@/components/ui/message-scroller";
 
+// Keeps the role mark (and the pin) on one line with the last word of the name, so it never wraps alone.
+function NameTail({ name, children }: { name: string; children: ReactNode }) {
+  const cut = name.lastIndexOf(" ");
+  // A very long last word may need to wrap itself; then the mark simply follows it.
+  if (name.length - cut > 16) return <>{name}{children}</>;
+  return <>{cut > 0 ? name.slice(0, cut + 1) : ""}<span className="name-tail">{name.slice(cut + 1)}{children}</span></>;
+}
+
 type Thread = {
   key: string;
   id: number;
   kind: "lesson" | "inquiry" | "support";
   name: string;
+  role?: RoleId | null; // the other person's role mark
   detail: string;
   time: string;
   status?: string;
@@ -180,7 +190,7 @@ function Conversation({ thread, onRead }: { thread: Thread; onRead: (key: string
     <>
       <header className="conversation-heading">
         <div>
-          <strong>{thread.name}</strong>
+          <strong>{thread.name}{thread.role && <RoleMark role={thread.role} size={18} />}</strong>
           <span>{thread.detail}</span>
         </div>
         <div className="conversation-heading-actions">
@@ -272,7 +282,7 @@ export default function Messages() {
   const { user } = useApp(),
     bookings = useLoad<Booking[]>("/bookings"),
     inquiries = useLoad<Inquiry[]>(user?.role === "admin" ? null : "/inquiries"),
-    support = useLoad<{ id: number; user_id: number; name: string; role: string; learner_type: string; status: string; created_at: string; last_message?: string; last_message_at?: string; last_sender?: string | null; last_is_event?: number | null; unread_count?: number }[]>("/support"),
+    support = useLoad<{ id: number; user_id: number; name: string; role: string; learner_type: string; status: string; owner_role?: RoleId | null; created_at: string; last_message?: string; last_message_at?: string; last_sender?: string | null; last_is_event?: number | null; unread_count?: number }[]>("/support"),
     [params, setParams] = useSearchParams(),
     [q, setQ] = useState(""),
     [filter, setFilter] = useState("all"),
@@ -287,6 +297,7 @@ export default function Messages() {
     ...(support.data || []).map((s) => ({
       key: `support-${s.id}`, id: s.id, kind: "support" as const,
       name: user?.role === "admin" ? s.name : t("Hỗ trợ Gia Sư 10 Điểm"),
+      role: user?.role === "admin" ? s.owner_role : ("admin" as const),
       detail: user?.role === "admin" ? `${t("Hỗ trợ")} · ${s.role === "tutor" ? t("Gia sư") : s.learner_type === "parent" ? t("Phụ huynh") : t("Học sinh")}` : "admin@giasudiem10.online",
       time: s.last_message_at || s.created_at, tutorId: s.user_id, endpoint: `/support/${s.id}/messages`, inactive: s.status !== "active",
       unread: s.unread_count || 0, last: s.last_message || "", lastAt: s.last_message_at || s.created_at,
@@ -297,6 +308,7 @@ export default function Messages() {
       id: i.id,
       kind: "inquiry" as const,
       name: user?.role === "tutor" ? i.student_name : i.tutor_name,
+      role: i.counterpart_role,
       detail: (bookings.data || []).some((b) => b.inquiry_id === i.id) ? t("Trao đổi lịch học & bài tập") : t("Tư vấn trước buổi học"),
       scheduleHref: (bookings.data || []).some((b) => b.inquiry_id === i.id) ? `/app/classes?inquiry=${i.id}` : undefined,
       time: i.last_message_at || i.created_at,
@@ -366,7 +378,7 @@ export default function Messages() {
                 >
                   {th.kind === "support" ? <ShieldCheck size={24} aria-hidden="true" /> : <Person name={th.name} id={th.personId ?? th.tutorId} />}
                   <div>
-                    <strong data-unread={unread > 0 || undefined}>{th.name}{th.kind === "support" && user?.role !== "admin" && <Pin size={13} aria-label={t("Đã ghim")} />}</strong>
+                    <strong data-unread={unread > 0 || undefined}><NameTail name={th.name}>{th.role && <RoleMark role={th.role} />}{th.kind === "support" && user?.role !== "admin" && <Pin size={13} aria-label={t("Đã ghim")} />}</NameTail></strong>
                     <span>{th.lastIsEvent && th.lastSender ? `${th.lastSender} ${t(th.last)}` : th.last || th.detail}</span>
                     <small>{th.last ? `${th.detail} · ` : ""}{ago(th.lastAt)}</small>
                   </div>

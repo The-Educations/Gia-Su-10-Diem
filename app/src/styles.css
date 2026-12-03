@@ -24,6 +24,12 @@
   --radius: 0.625rem;
   --positive: #32614c;
   --positive-soft: #e4eee6;
+  /* Role marks beside names in the community and messages (components/role-mark.tsx). */
+  --role-tutor: #852f36;
+  --role-student: #5a3d8a;
+  --role-parent: #94611a;
+  --role-admin: #282820;
+  --role-on: #fffaf0;
   --warning: #79541d;
   --warning-soft: #f5ebd5;
   /* Surfaces step by tone, not by shadow: page, sidebar, hover, active. */
@@ -2648,6 +2654,14 @@
 .community-author .person { flex-shrink: 0; width: 32px; height: 32px; }
 .community-author strong { font-weight: 600; }
 .community-author [data-slot="badge"] { white-space: normal; }
+.role-mark { flex: none; display: inline-block; vertical-align: -3px; --role-mark: var(--role-tutor); }
+.role-mark[data-role="student"] { --role-mark: var(--role-student); }
+.role-mark[data-role="parent"] { --role-mark: var(--role-parent); }
+.role-mark[data-role="admin"] { --role-mark: var(--role-admin); }
+.community-author .role-mark, .community-author .community-role { margin-left: -4px; }
+.community-role { color: var(--muted-foreground); font-size: .85em; font-weight: 500; white-space: nowrap; }
+.member-title h1 .role-mark { margin-left: 10px; vertical-align: -3px; }
+.conversation-heading strong .role-mark { margin-left: 6px; }
 .community-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; font-size: .9375rem; }
 .community-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .community-read-more { padding-inline: 0; height: auto; margin-top: 8px; }
@@ -3690,7 +3704,10 @@ button.admin-row-title:hover strong { text-decoration: underline; }
 .conversation-none { padding: 18px 14px; font-size: 12.5px; color: var(--muted-foreground); }
 .conversation-list > button { align-items: center; padding: 12px 14px; }
 .conversation-list > button > div { flex: 1; }
-.conversation-list > button > div > strong { display: flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 500; }
+/* The name is plain inline text so the role mark and the pin follow its last word, even when it wraps. */
+.conversation-list > button > div > strong { display: block; font-size: 13.5px; font-weight: 500; }
+.conversation-list > button > div > strong svg { display: inline-block; vertical-align: -3px; margin-left: 5px; }
+.name-tail { white-space: nowrap; }
 .conversation-list > button > div > strong[data-unread] { font-weight: 700; }
 .conversation-list > button > div > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
 .conversation-list > button > div > small { font-variant-numeric: tabular-nums; }

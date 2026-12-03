@@ -1,4 +1,4 @@
-import { liveTutorSql, publicView } from "./tutor-visibility.js";
+import { liveTutorSql, publicView, roleMark } from "./tutor-visibility.js";
 import { withChatMedia, insertChatMessage, insertChatEvent, chatPage } from "./chat-media.js";
 import { all, one, run, transaction } from "./db.js";
 import { z, text, availabilitySchema } from "./validation.js";
@@ -20,7 +20,8 @@ export function registerInquiries(app, db, auth) {
     res.json(
       all(
         db,
-        `SELECT i.*,s.name AS student_name,t.name AS tutor_name,
+        `SELECT i.*,s.name AS student_name,t.name AS tutor_name,s.learner_type AS student_learner_type,
+    (SELECT status FROM tutors WHERE user_id=i.tutor_id) AS tutor_status,
     (SELECT body FROM inquiry_messages WHERE inquiry_id=i.id ORDER BY id DESC LIMIT 1) AS last_message,
     (SELECT created_at FROM inquiry_messages WHERE inquiry_id=i.id ORDER BY id DESC LIMIT 1) AS last_message_at,
     (SELECT u.name FROM inquiry_messages m JOIN users u ON u.id=m.sender_id WHERE m.inquiry_id=i.id ORDER BY m.id DESC LIMIT 1) AS last_sender,
@@ -30,7 +31,13 @@ export function registerInquiries(app, db, auth) {
     WHERE i.student_id=? OR i.tutor_id=? ORDER BY i.id DESC`,
         req.user.id,
         req.user.id,
-      ),
+      ).map((i) => ({
+        ...i,
+        // Who the other side is, for the role mark beside their name.
+        counterpart_role: i.tutor_id === req.user.id
+          ? roleMark({ role: "student", learner_type: i.student_learner_type })
+          : roleMark({ role: "tutor", tutor_status: i.tutor_status }),
+      })),
     ),
   );
   app.post("/api/inquiries", auth("student"), (req, res) => {

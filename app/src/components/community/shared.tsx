@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Pin, MessageCircle, ThumbsUp, Check, ShieldCheck } from "lucide-react";
+import { Pin, MessageCircle, ThumbsUp, Check } from "lucide-react";
 import { toast } from "sonner";
 import { api, useApp, dateTime, accountDestination } from "@/lib/api";
 import type {
@@ -21,15 +21,21 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
+import { RoleMark, ROLE_NAMES } from "@/components/role-mark";
 
 export function memberImageUrl(author: Pick<CommunityAuthor, "profile_code" | "image_version">, kind: "avatar" | "cover") {
   const { t } = useI18n();
   return `/api/community/members/${author.profile_code}/${kind}?v=${encodeURIComponent(author.image_version)}`;
 }
+// Name, role mark, then the role in words. The mark is decorative here because the role is written beside
+// it; the hidden " - " keeps the link's accessible name "Name - Role", as it was before the mark existed.
 export function AuthorLabel({ author }: { author: CommunityAuthor }) {
+  const { t } = useI18n();
   return <Link className="community-author text-link" to={`/community/members/${author.profile_code}`}>
     <Person name={author.name_part} src={author.has_avatar ? memberImageUrl(author, "avatar") : undefined} />
-    {author.tier === "admin" ? <Badge variant="secondary"><ShieldCheck aria-hidden="true" />{author.label}</Badge> : <strong>{author.label}</strong>}
+    <strong>{author.name_part}</strong>
+    <RoleMark role={author.tier} decorative />
+    <span className="community-role"><span className="sr-only"> - </span>{t(ROLE_NAMES[author.tier])}</span>
   </Link>;
 }
 export function PostBody({
