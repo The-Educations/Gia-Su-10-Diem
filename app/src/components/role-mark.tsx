@@ -17,14 +17,13 @@ const SHIELD = "M12 2.8l7.2 2.9v5.5c0 4.3-3 7.9-7.2 9.6-4.2-1.7-7.2-5.3-7.2-9.6V
 const CHECK = "M8.7 12.1l2.3 2.3 4.4-4.7";
 
 // `decorative`: the role is already written next to the mark, so screen readers skip it and it has no tooltip.
-// Otherwise the mark is an image named after the role, with the role as its hover tooltip.
+// Otherwise the mark is an image named after the role (aria-label), with the role as its hover tooltip.
+// The mark adds no text of its own: a name next to it still reads exactly as the name.
 export function RoleMark({ role, size = 16, decorative = false }: { role: RoleId; size?: number; decorative?: boolean }) {
   const { t } = useI18n(), label = t(ROLE_NAMES[role]);
   const a11y = decorative ? { "aria-hidden": true as const } : { role: "img", "aria-label": label };
-  return (
+  const mark = (
     <svg className="role-mark" data-role={role} width={size} height={size} viewBox="0 0 24 24" focusable="false" {...a11y}>
-      {/* The tooltip only where the role is not already written beside the mark (its text would repeat it). */}
-      {!decorative && <title>{label}</title>}
       {role === "admin" ? (
         <>
           <path d={SHIELD} fill="var(--role-mark)" />
@@ -38,4 +37,6 @@ export function RoleMark({ role, size = 16, decorative = false }: { role: RoleId
       )}
     </svg>
   );
+  // An SVG <title> would put the role into the text of whatever holds the mark, so the tooltip is a title attribute.
+  return decorative ? mark : <span className="role-mark-tip" title={label}>{mark}</span>;
 }
