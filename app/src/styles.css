@@ -974,7 +974,7 @@
 .conversation-heading strong {
   font-size: 13.5px;
 }
-.conversation-heading span {
+.conversation-heading span:not(strong span) {
   display: block;
   font-size: 12px;
   color: var(--muted-foreground);
@@ -2658,7 +2658,8 @@
 .role-mark[data-role="student"] { --role-mark: var(--role-student); }
 .role-mark[data-role="parent"] { --role-mark: var(--role-parent); }
 .role-mark[data-role="admin"] { --role-mark: var(--role-admin); }
-.community-author .role-mark, .community-author .community-role { margin-left: -4px; }
+.community-author-text { min-width: 0; }
+.community-author-text .role-mark { margin-left: 6px; }
 .community-role { color: var(--muted-foreground); font-size: .85em; font-weight: 500; white-space: nowrap; }
 .member-title h1 .role-mark { margin-left: 10px; vertical-align: -3px; }
 .conversation-heading strong .role-mark { margin-left: 6px; }

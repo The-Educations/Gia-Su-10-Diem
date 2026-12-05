@@ -21,7 +21,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
-import { RoleMark, ROLE_NAMES } from "@/components/role-mark";
+import { NameWithMark, ROLE_NAMES } from "@/components/role-mark";
 
 export function memberImageUrl(author: Pick<CommunityAuthor, "profile_code" | "image_version">, kind: "avatar" | "cover") {
   const { t } = useI18n();
@@ -33,9 +33,10 @@ export function AuthorLabel({ author }: { author: CommunityAuthor }) {
   const { t } = useI18n();
   return <Link className="community-author text-link" to={`/community/members/${author.profile_code}`}>
     <Person name={author.name_part} src={author.has_avatar ? memberImageUrl(author, "avatar") : undefined} />
-    <strong>{author.name_part}</strong>
-    <RoleMark role={author.tier} decorative />
-    <span className="community-role"><span className="sr-only"> - </span>{t(ROLE_NAMES[author.tier])}</span>
+    <span className="community-author-text">
+      <strong><NameWithMark name={author.name_part} role={author.tier} decorative /></strong>{" "}
+      <span className="community-role"><span className="sr-only"> - </span>{t(ROLE_NAMES[author.tier])}</span>
+    </span>
   </Link>;
 }
 export function PostBody({
