@@ -40,3 +40,14 @@ export function RoleMark({ role, size = 16, decorative = false }: { role: RoleId
   // An SVG <title> would put the role into the text of whatever holds the mark, so the tooltip is a title attribute.
   return decorative ? mark : <span className="role-mark-tip" title={label}>{mark}</span>;
 }
+
+// A name with its role mark glued to the name's last word, so the mark never sits on a line of its own.
+// `children` (a pin, for instance) stay glued too. A last word longer than 15 characters may itself have to
+// wrap, so then nothing is glued and the mark simply follows it. Adds no text: the name still reads as the name.
+export function NameWithMark({ name, role, size, decorative, children }: { name: string; role?: RoleId | null; size?: number; decorative?: boolean; children?: ReactNode }) {
+  const mark = role ? <RoleMark role={role} size={size} decorative={decorative} /> : null;
+  if (!mark && !children) return <>{name}</>;
+  const cut = name.lastIndexOf(" "), last = name.slice(cut + 1);
+  if (last.length > 15) return <>{name}{mark}{children}</>;
+  return <>{name.slice(0, cut + 1)}<span className="name-tail">{last}{mark}{children}</span></>;
+}

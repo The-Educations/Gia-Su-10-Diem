@@ -24,6 +24,8 @@ for (const [slug, role, learner] of [
   ["profile-pending", "tutor", "student"],
   ["profile-other", "student", "student"],
   ["profile-admin", "admin", "student"],
+  ["mark-long-student", "student", "student"],
+  ["mark-long-parent", "student", "parent"],
 ]) {
   const id = Number(
     run(
@@ -62,6 +64,15 @@ app.post("/__test/community-post", express.json(), (req, res) => {
       user.id, kind, status, title, body, `${title} ${body}`.toLowerCase(), solved, `-${days_ago * 86400} seconds`).lastInsertRowid);
     stripPosts.add(id);
     res.json({ id });
+  } finally { db.close(); }
+});
+// Test-only: give an account a chosen (long) name and display name, to see how names wrap beside the role mark.
+app.post("/__test/user-name", express.json(), (req, res) => {
+  const { slug, name, display_name } = req.body;
+  const db = openDatabase();
+  try {
+    run(db, "UPDATE users SET name=?, display_name=? WHERE email=?", name, display_name ?? name, `${slug}@demo.giasu.test`);
+    res.json({ ok: true });
   } finally { db.close(); }
 });
 app.post("/__test/community-posts/clear", (_req, res) => {

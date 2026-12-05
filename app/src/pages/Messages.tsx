@@ -1,5 +1,5 @@
 import { ChatComposer } from "@/components/chat-composer";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarDays, FileText, Pin, Search, ShieldCheck, X } from "lucide-react";
 import { api, useApp, useLoad, dateTime } from "@/lib/api";
@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
 import type { Booking, Inquiry, Message as MessageData, MessageContext } from "@/lib/types";
 import { MessageContextCard } from "@/components/message-context-card";
-import { RoleMark, type RoleId } from "@/components/role-mark";
+import { NameWithMark, type RoleId } from "@/components/role-mark";
 import { Page, Heading, Person, State, Blank, Loading, ErrorState } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "@/components/ui/message";
@@ -20,14 +20,6 @@ import {
   MessageScrollerItem,
   MessageScrollerButton,
 } from "@/components/ui/message-scroller";
-
-// Keeps the role mark (and the pin) on one line with the last word of the name, so it never wraps alone.
-function NameTail({ name, children }: { name: string; children: ReactNode }) {
-  const cut = name.lastIndexOf(" ");
-  // A very long last word may need to wrap itself; then the mark simply follows it.
-  if (name.length - cut > 16) return <>{name}{children}</>;
-  return <>{cut > 0 ? name.slice(0, cut + 1) : ""}<span className="name-tail">{name.slice(cut + 1)}{children}</span></>;
-}
 
 type Thread = {
   key: string;
@@ -190,7 +182,7 @@ function Conversation({ thread, onRead }: { thread: Thread; onRead: (key: string
     <>
       <header className="conversation-heading">
         <div>
-          <strong>{thread.name}{thread.role && <RoleMark role={thread.role} size={18} />}</strong>
+          <strong><NameWithMark name={thread.name} role={thread.role} size={18} /></strong>
           <span>{thread.detail}</span>
         </div>
         <div className="conversation-heading-actions">
@@ -378,7 +370,7 @@ export default function Messages() {
                 >
                   {th.kind === "support" ? <ShieldCheck size={24} aria-hidden="true" /> : <Person name={th.name} id={th.personId ?? th.tutorId} />}
                   <div>
-                    <strong data-unread={unread > 0 || undefined}><NameTail name={th.name}>{th.role && <RoleMark role={th.role} />}{th.kind === "support" && user?.role !== "admin" && <Pin size={13} aria-label={t("Đã ghim")} />}</NameTail></strong>
+                    <strong data-unread={unread > 0 || undefined}><NameWithMark name={th.name} role={th.role}>{th.kind === "support" && user?.role !== "admin" && <Pin size={13} aria-label={t("Đã ghim")} />}</NameWithMark></strong>
                     <span>{th.lastIsEvent && th.lastSender ? `${th.lastSender} ${t(th.last)}` : th.last || th.detail}</span>
                     <small>{th.last ? `${th.detail} · ` : ""}{ago(th.lastAt)}</small>
                   </div>
