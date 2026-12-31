@@ -1,4 +1,4 @@
-import { all, one, run, transaction } from "./db.js";
+import { all, one, run, transaction, transactionOrNote } from "./db.js";
 import { z } from "./validation.js";
 import { notify } from "./notifications.js";
 import { move, settings, sepayConfig } from "./wallet.js";
@@ -211,20 +211,8 @@ function settle(db, memberId, { final = false } = {}) {
   }
 }
 
-// Each package settles on its own: one whose money does not add up is left as it is
-// and listed for the administrators, instead of failing every reader's request.
-function settleAlone(db, memberId, options) {
-  try {
-    transaction(db, () => {
-      settle(db, memberId, options);
-      run(db, "DELETE FROM settle_problems WHERE member_id=?", memberId);
-    });
-  } catch (e) {
-    const error = String(e?.message || e).slice(0, 300);
-    if (run(db, "INSERT INTO settle_problems(member_id,error) VALUES (?,?) ON CONFLICT(member_id) DO UPDATE SET error=excluded.error WHERE error!=excluded.error", memberId, error).changes)
-      console.error(`Package ${memberId} could not be settled:`, error);
-  }
-}
+const settleAlone = (db, memberId, options) =>
+  transactionOrNote(db, "settle_problems", "member_id", memberId, () => settle(db, memberId, options));
 
 // Lazy upkeep on every read: auto-confirm after the window, settle finished
 // packages, and pay last month's confirmed lessons on long packages.
@@ -633,11 +621,15 @@ export function registerClasses(app, db, auth, audit) {
     const unsettled = all(db, `SELECT p.member_id,m.class_id,c.title,u.name AS student_name,m.held,p.error,p.since
       FROM settle_problems p JOIN class_members m ON m.id=p.member_id JOIN classes c ON c.id=m.class_id JOIN users u ON u.id=m.student_id
       WHERE m.status='active' ORDER BY p.since LIMIT 20`);
+    const stuckOffers = all(db, `SELECT q.proposal_id,s.name AS student_name,t.name AS tutor_name,p.held,q.error,q.since
+      FROM proposal_problems q JOIN proposals p ON p.id=q.proposal_id JOIN users s ON s.id=p.student_id JOIN users t ON t.id=p.tutor_id
+      WHERE p.status='pending' ORDER BY q.since LIMIT 20`);
     const issues = mismatches.length + negatives.length + depositMismatch.length + doubleCredits.length + withdrawalBad.length;
-    const ledger = { ok: issues === 0, issues, wallet: mismatches, negatives, deposits: depositMismatch, double_credits: doubleCredits, withdrawals: withdrawalBad, unsettled };
+    const ledger = { ok: issues === 0, issues, wallet: mismatches, negatives, deposits: depositMismatch, double_credits: doubleCredits, withdrawals: withdrawalBad, unsettled, stuck_offers: stuckOffers };
     const warnings = [];
     if (!ledger.ok) warnings.push({ kind: "ledger", n: issues, to: "system" });
     if (unsettled.length) warnings.push({ kind: "unsettled", n: unsettled.length, to: "system" });
+    if (stuckOffers.length) warnings.push({ kind: "stuck_offers", n: stuckOffers.length, to: "system" });
     if (!payments.bank_webhook && !payments.gateway) warnings.push({ kind: "payments", n: 0, to: "finance" });
     if (pendingDeposits > 0 && (!lastReceived || Date.parse(lastReceived) < day)) warnings.push({ kind: "webhook", n: pendingDeposits, to: "finance" });
     if (unmatched > 0) warnings.push({ kind: "unmatched", n: unmatched, to: "finance" });

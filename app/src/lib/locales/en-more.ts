@@ -1943,4 +1943,7 @@ export const enMore: Record<string, string> = {
   "{n} gói học không quyết toán được. Mở Hệ thống để xem.": "{n} packages could not be settled. Open System to see them.",
   "chưa quyết toán, gói giữ {held}đ: {error}": "not settled, package holds {held}đ: {error}",
   "từ {time}": "since {time}",
+  "{n} đề nghị hết hạn chưa hoàn được tiền. Mở Hệ thống để xem.": "{n} expired offers could not be refunded. Open System to see them.",
+  "Đề nghị #{id}": "Offer #{id}",
+  "chưa hoàn tiền, đề nghị giữ {held}đ: {error}": "not refunded, offer holds {held}đ: {error}",
 };

@@ -1,5 +1,5 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { all, one, run, transaction } from "./db.js";
+import { all, one, run, transaction, transactionOrNote } from "./db.js";
 import { z } from "./validation.js";
 import { notify } from "./notifications.js";
 import { notifyParents, subjectName } from "./family-notify.js";
@@ -69,6 +69,7 @@ export function migrateWallet(db) {
     total INTEGER NOT NULL, schedule TEXT NOT NULL DEFAULT '[]', start_date TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'pending', held INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0,
     expires_at TEXT NOT NULL, decided_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS proposal_problems (proposal_id INTEGER PRIMARY KEY REFERENCES proposals(id), error TEXT NOT NULL, since TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE INDEX IF NOT EXISTS proposals_people ON proposals(student_id, tutor_id, status);`);
   if (!db.prepare("PRAGMA table_info(proposals)").all().some((c) => c.name === "trial"))
     db.exec("ALTER TABLE proposals ADD COLUMN trial INTEGER NOT NULL DEFAULT 0");
@@ -226,7 +227,7 @@ export function registerWallet(app, db, auth, audit, { production, sepay, origin
   rematchUnmatched();
   const expireProposals = () => {
     for (const p of all(db, "SELECT * FROM proposals WHERE status='pending' AND expires_at<?", new Date().toISOString()))
-      transaction(db, () => {
+      transactionOrNote(db, "proposal_problems", "proposal_id", p.id, () => {
         if (!run(db, "UPDATE proposals SET status='expired',decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", p.id).changes) return;
         if (p.held) move(db, p.student_id, "offer_released", { amount: p.held, held: -p.held, ref: `proposal:${p.id}` });
         notifyParents(db, p.student_id, "child_proposal_closed", { subject: subjectName(db, p.subject_id), link: `/proposals?id=${p.id}`, detail: { amount: p.held, outcome: "expired" } });

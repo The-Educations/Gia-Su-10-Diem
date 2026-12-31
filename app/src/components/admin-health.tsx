@@ -13,7 +13,7 @@ type Health = {
   email: { pending: number; attempts: number; failed: { id: number; attempts: number; sending_until: number; email: string | null }[]; latest_error: { attempts: number; email: string | null } | null };
   calendar: { connections: number; errors: number; last_synced: number | null };
   data: { user_version: number | null; counts: Record<string, number>; commit: string; deployed_at: string };
-  ledger: { ok: boolean; issues: number; wallet: { user_id: number; name: string | null; d_avail: number; d_held: number }[]; negatives: { user_id: number; available: number; held: number }[]; deposits: { id: number; code: string; received: number; ledger: number }[]; double_credits: { note: string; n: number }[]; withdrawals: { id: number; status: string; amount: number; held: number }[]; unsettled: { member_id: number; class_id: number; title: string; student_name: string; held: number; error: string; since: string }[] };
+  ledger: { ok: boolean; issues: number; wallet: { user_id: number; name: string | null; d_avail: number; d_held: number }[]; negatives: { user_id: number; available: number; held: number }[]; deposits: { id: number; code: string; received: number; ledger: number }[]; double_credits: { note: string; n: number }[]; withdrawals: { id: number; status: string; amount: number; held: number }[]; unsettled: { member_id: number; class_id: number; title: string; student_name: string; held: number; error: string; since: string }[]; stuck_offers: { proposal_id: number; student_name: string; tutor_name: string; held: number; error: string; since: string }[] };
   warnings: Warn[];
 };
 
@@ -27,6 +27,7 @@ export function warnText(w: Warn, t: (s: string, o?: Record<string, string | num
   if (w.kind === "email") return t("{n} email không gửi được sau nhiều lần thử.", { n: w.n });
   if (w.kind === "calendar") return t("{n} kết nối Google Calendar đang lỗi.", { n: w.n });
   if (w.kind === "ledger") return t("Sổ cái lệch {n} chỗ — mở Hệ thống để kiểm tra.", { n: w.n });
+  if (w.kind === "stuck_offers") return t("{n} đề nghị hết hạn chưa hoàn được tiền. Mở Hệ thống để xem.", { n: w.n });
   if (w.kind === "unsettled") return t("{n} gói học không quyết toán được. Mở Hệ thống để xem.", { n: w.n });
   return w.kind;
 }
@@ -114,6 +115,12 @@ export default function AdminHealth() {
           <p className="health-kv" key={`u${m.member_id}`}>
             <span><Link to={`/classes/${m.class_id}`}>{m.title}</Link> <small className="muted">{m.student_name} · {t("từ {time}", { time: fmt(m.since) })}</small></span>
             <span className="danger-text">{t("chưa quyết toán, gói giữ {held}đ: {error}", { held: m.held.toLocaleString("vi-VN"), error: t(m.error) })}</span>
+          </p>
+        ))}
+        {d.ledger.stuck_offers.map((m) => (
+          <p className="health-kv" key={`o${m.proposal_id}`}>
+            <span>{t("Đề nghị #{id}", { id: m.proposal_id })} <small className="muted">{m.student_name} → {m.tutor_name} · {t("từ {time}", { time: fmt(m.since) })}</small></span>
+            <span className="danger-text">{t("chưa hoàn tiền, đề nghị giữ {held}đ: {error}", { held: m.held.toLocaleString("vi-VN"), error: t(m.error) })}</span>
           </p>
         ))}
         {d.ledger.negatives.map((m) => (
