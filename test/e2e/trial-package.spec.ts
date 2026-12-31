@@ -52,4 +52,25 @@ test("an ordinary package keeps its renew form, and the tutor's reminder follows
   await expect(student.getByLabel("Gia hạn thêm (buổi)")).toBeVisible();
   await expect(student.getByText("Đây là buổi học thử.")).toHaveCount(0);
   await expect(student.locator(".member-list")).not.toContainText("Học thử");
+
+  // Renewing asks first, and pressing again while it is being sent holds the money once.
+  const held = async () => (await (await student.request.get("/api/wallet")).json()).held as number;
+  const total = async () => (await (await student.request.get(`/api/classes/${two}`)).json()).members[0].sessions_total as number;
+  const before = await held(), renew = student.getByRole("button", { name: /^Gia hạn/ });
+  await student.getByLabel("Gia hạn thêm (buổi)").fill("1");
+  const asked: string[] = [];
+  student.once("dialog", (d) => { asked.push(d.message()); void d.dismiss(); });
+  await renew.click();
+  expect(asked[0]).toContain("Gia hạn thêm 1 buổi?");
+  expect(await total()).toBe(2);
+  student.on("dialog", (d) => void d.accept());
+  let sent = 0;
+  await student.route("**/api/members/*/renew", async (route) => { sent++; await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
+  await renew.click();
+  await expect(renew).toBeDisabled();
+  await student.locator("form.renew-form").evaluate((f: HTMLFormElement) => f.requestSubmit());
+  await expect(student.getByText("Đã gia hạn 1 buổi")).toBeVisible();
+  await expect(student.locator(".member-list")).toContainText("Còn 3 buổi sắp tới");
+  expect([sent, await total(), (await held()) - before]).toEqual([1, 3, 200000]);
+  await expect(renew).toBeEnabled();
 });

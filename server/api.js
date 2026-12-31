@@ -28,6 +28,7 @@ import { registerTrust, trustReader, publicReviews, lessonRatingFields } from ".
 import { TUTOR_NO_SHOW_WAIT_MINUTES, TUTOR_NO_SHOW_WINDOW_HOURS } from "./trust-policy.js";
 import { liveTutorSql, isLiveTutor, publicView, publishedView, contentSnapshot, changedContent } from "./tutor-visibility.js";
 import { publicAreaFields } from "./area-privacy.js";
+import { API_LIMIT, perMinute } from "./page-reads.js";
 import { registerTutorThemes, themeCatalog, themeInventory, ownsTheme } from "./tutor-themes.js";
 import { overlaps, weeklySchedule, reconcileAvailability, refreshAvailability } from "./availability.js";
 import { registerEmailVerification, needsEmailVerification } from "./email-verification.js";
@@ -149,7 +150,7 @@ export function createApi(
             }
           : {}),
         windowMs: 60000,
-        limit: 240,
+        limit: (req) => (clientIp ? perMinute(clientIp(req)) : API_LIMIT),
         standardHeaders: "draft-8",
         legacyHeaders: false,
         message: {

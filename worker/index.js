@@ -1,6 +1,7 @@
 import { createMailflareSender } from "../server/email-verification.js";
 import { NEWS_PATH, pageSeo, renderSeo, robots, newsSitemap } from "../server/seo.js";
 import { crawlLinks, tutorSeoProfile, tutorSitemapIds } from "../server/seo-data.js";
+import { pageRead, visitorIp, VISITOR_HEADER } from "../server/page-reads.js";
 import { DurableObject } from "cloudflare:workers";
 import { httpServerHandler } from "cloudflare:node";
 import { createServer } from "node:http";
@@ -43,7 +44,7 @@ export class Marketplace extends DurableObject {
       origin: env.APP_ORIGIN,
       sendEmail: createMailflareSender({ url: env.MAILFLARE_URL, key: env.MAILFLARE_API_KEY, mailboxId: env.MAILFLARE_MAILBOX_ID }),
       sendAdminEmail: createMailflareSender({ url: env.MAILFLARE_URL, key: env.MAILFLARE_ADMIN_API_KEY, mailboxId: env.MAILFLARE_ADMIN_MAILBOX_ID, from: "admin@giasudiem10.online" }),
-      clientIp: (req) => req.headers["x-giasu-client-ip"] || "unknown",
+      clientIp: (req) => req.headers[VISITOR_HEADER] || "unknown",
       sepay: sepayConfig(env),
       wakeCalendar: async () => { if (!await ctx.storage.getAlarm()) await ctx.storage.setAlarm(Date.now() + 1000); },
       // The alarm sends queued notice emails right after the request that queued them.
@@ -99,10 +100,7 @@ export default {
     }
     if (url.pathname.startsWith("/api/")) {
       const headers = new Headers(request.headers);
-      headers.set(
-        "x-giasu-client-ip",
-        request.headers.get("cf-connecting-ip") || "local",
-      );
+      headers.set(VISITOR_HEADER, visitorIp(request));
       const stub = env.MARKETPLACE.getByName("marketplace-v1");
       return stub.fetch(new Request(request, { headers }));
     }
@@ -113,11 +111,11 @@ export default {
       let content = robots;
       if (url.pathname === "/sitemap.xml") {
         const stub = env.MARKETPLACE.getByName("marketplace-v1");
-        const posts = await stub.fetch(new Request(new URL("/api/posts", request.url)));
+        const posts = await stub.fetch(pageRead(request, "/api/posts"));
         if (!posts.ok) return new Response("Temporarily unavailable", { status: 503 });
-        const community = await stub.fetch(new Request(new URL("/api/community/sitemap", request.url)));
+        const community = await stub.fetch(pageRead(request, "/api/community/sitemap"));
         if (!community.ok) return new Response("Temporarily unavailable", { status: 503 });
-        const tutors = await stub.fetch(new Request(new URL("/api/tutors", request.url)));
+        const tutors = await stub.fetch(pageRead(request, "/api/tutors"));
         if (!tutors.ok) return new Response("Temporarily unavailable", { status: 503 });
         // Static pages' lastmod comes from the build date — no fs in the bundle.
         const build = await env.ASSETS.fetch(new Request(new URL("/seo-build.json", request.url)))
@@ -166,14 +164,14 @@ export default {
       const match = url.pathname.match(NEWS_PATH);
       let post = null;
       if (match) {
-        const result = await env.MARKETPLACE.getByName("marketplace-v1").fetch(new Request(new URL(`/api/posts/${match[1]}`, request.url)));
+        const result = await env.MARKETPLACE.getByName("marketplace-v1").fetch(pageRead(request, `/api/posts/${match[1]}`));
         if (result.ok) post = await result.json();
         else if (result.status !== 404) return new Response("Temporarily unavailable", { status: 503 });
       }
       const communityMatch = url.pathname.match(/^\/app\/community\/(\d+)$/);
       let community = null;
       if (communityMatch) {
-        const result = await env.MARKETPLACE.getByName("marketplace-v1").fetch(new Request(new URL(`/api/community/posts/${communityMatch[1]}`, request.url)));
+        const result = await env.MARKETPLACE.getByName("marketplace-v1").fetch(pageRead(request, `/api/community/posts/${communityMatch[1]}`));
         if (result.ok) community = await result.json();
         else if (result.status !== 404) return new Response("Temporarily unavailable", { status: 503 });
       }
@@ -183,9 +181,9 @@ export default {
       let tutor = null;
       if (tutorMatch) {
         const stub = env.MARKETPLACE.getByName("marketplace-v1");
-        const result = await stub.fetch(new Request(new URL(`/api/tutors/${tutorMatch[1]}`, request.url)));
+        const result = await stub.fetch(pageRead(request, `/api/tutors/${tutorMatch[1]}`));
         if (result.ok) {
-          const subjects = await stub.fetch(new Request(new URL("/api/subjects", request.url)));
+          const subjects = await stub.fetch(pageRead(request, "/api/subjects"));
           if (!subjects.ok) return new Response("Temporarily unavailable", { status: 503 });
           const subjectMap = new Map((await subjects.json()).map((s) => [s.id, s.name]));
           tutor = tutorSeoProfile(await result.json(), (id) => subjectMap.get(id) || "");
@@ -193,7 +191,7 @@ export default {
       }
       const stub = env.MARKETPLACE.getByName("marketplace-v1");
       const doFetch = async (path) => {
-        const res = await stub.fetch(new Request(new URL(path, request.url)));
+        const res = await stub.fetch(pageRead(request, path));
         return res.ok ? res.json() : [];
       };
       const crawl = await crawlLinks(url.pathname, {

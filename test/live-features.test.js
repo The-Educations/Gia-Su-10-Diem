@@ -60,6 +60,10 @@ async function makeClass(db, student, tutor, studentId, tutorId) {
   return { proposal: p.data, cls, session, member };
 }
 
+// Renew the way the class page does: with the package size it is showing.
+const renewFor = (who, db, memberId, sessions) =>
+  who.request(`/members/${memberId}/renew`, "POST", { sessions, from_total: one(db, "SELECT sessions_total FROM class_members WHERE id=?", memberId).sessions_total });
+
 test("only administrators can promote active accounts, with session revocation and an audit trail", async (t) => {
   const { client, db } = await fixture(t);
   const admin = client(), student = client(), guest = client();
@@ -640,7 +644,7 @@ test("a free trial package cannot be renewed or reminded, and nothing changes", 
   const lessons = () => one(db, "SELECT COUNT(*) n FROM session_members WHERE member_id=?", member.id).n;
   const money = () => one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id);
   const before = { lessons: lessons(), money: money() };
-  const renew = await student.request(`/members/${member.id}/renew`, "POST", { sessions: 20 });
+  const renew = await renewFor(student, db, member.id, 20);
   assert.equal(renew.status, 409, JSON.stringify(renew.data));
   assert.match(renew.data.error, /Buổi học thử chỉ có một buổi/);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 1);
@@ -651,7 +655,7 @@ test("a free trial package cannot be renewed or reminded, and nothing changes", 
   assert.equal(one(db, "SELECT reminded_at FROM class_members WHERE id=?", member.id).reminded_at, null);
   // Even a package that somehow has a zero rate is never renewable, trial or not.
   run(db, "UPDATE proposals SET trial=0 WHERE id=?", member.proposal_id);
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 3 })).status, 409);
+  assert.equal((await renewFor(student, db, member.id, 3)).status, 409);
   // The class page says it is a trial.
   const detail = (await student.request(`/classes/${classId}`)).data;
   assert.equal(detail.members[0].trial, true);
@@ -663,7 +667,7 @@ test("an ordinary package can still be renewed and reminded", async (t) => {
   const learner = await student.login("student"), teacher = await tutor.login("chau");
   const { member, cls } = await makeClass(db, student, tutor, learner.id, teacher.id);
   assert.equal((await tutor.request(`/members/${member.id}/remind`, "POST")).status, 200);
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 2 })).status, 200);
+  assert.equal((await renewFor(student, db, member.id, 2)).status, 200);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 4);
   const detail = (await student.request(`/classes/${cls.id}`)).data;
   assert.equal(detail.members[0].trial, false);
@@ -704,7 +708,7 @@ test("renewing with lessons still ahead adds exactly the lessons paid for, after
   const learner = await student.login("student"), teacher = await tutor.login("chau");
   const { member } = await openCourse(db, student, tutor, learner.id, teacher.id);
   const before = rowsOf(db, member.id), heldBefore = one(db, "SELECT held FROM class_members WHERE id=?", member.id).held;
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 4 })).status, 200);
+  assert.equal((await renewFor(student, db, member.id, 4)).status, 200);
   const rows = rowsOf(db, member.id);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 6);
   assert.equal(rows.length, 6, "one lesson row per lesson in the package");
@@ -724,12 +728,12 @@ test("renewing with one lesson left, or none ahead, still adds the full number a
   const [first, second] = rowsOf(db, member.id);
   // One lesson left: the first is over and waiting for confirmation, the second is still ahead.
   run(db, "UPDATE class_sessions SET starts_at=? WHERE id=?", new Date(Date.now() - 5 * HOUR_MS).toISOString(), first.id);
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 3 })).status, 200);
+  assert.equal((await renewFor(student, db, member.id, 3)).status, 200);
   assert.equal(rowsOf(db, member.id).length, 5);
   // None ahead: every lesson is over and waiting for confirmation.
   run(db, "UPDATE class_sessions SET starts_at=? WHERE id=?", new Date(Date.now() - 30 * HOUR_MS).toISOString(), second.id);
   run(db, "UPDATE class_sessions SET starts_at=? WHERE id IN (SELECT session_id FROM session_members WHERE member_id=? AND session_id NOT IN (?,?))", new Date(Date.now() - 6 * HOUR_MS).toISOString(), member.id, first.id, second.id);
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 2 })).status, 200);
+  assert.equal((await renewFor(student, db, member.id, 2)).status, 200);
   const rows = rowsOf(db, member.id);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 7);
   assert.equal(rows.length, 7);
@@ -743,7 +747,7 @@ test("renewing after cancelling the last lesson puts the new lessons after the c
   const { member } = await openCourse(db, student, tutor, learner.id, teacher.id);
   const [, second] = rowsOf(db, member.id);
   assert.equal((await student.request(`/sessions/${second.id}/cancel`, "POST")).status, 200);
-  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 2 })).status, 200);
+  assert.equal((await renewFor(student, db, member.id, 2)).status, 200);
   const rows = rowsOf(db, member.id);
   assert.equal(rows.length, 4, "rows = sessions_total, the cancelled lesson keeps its row");
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 4);
@@ -760,11 +764,11 @@ test("group class: a renewing student shares the lessons others already have bef
   assert.equal(rowsOf(db, member.id).length, 2);
   assert.equal(classLessons(), 5);
   // Two more: the next two lessons the class already has, so nothing new is created.
-  assert.equal((await a.request(`/members/${member.id}/renew`, "POST", { sessions: 2 })).status, 200);
+  assert.equal((await renewFor(a, db, member.id, 2)).status, 200);
   assert.equal(rowsOf(db, member.id).length, 4);
   assert.equal(classLessons(), 5, "no new class lessons were needed");
   // Three more: the class's last lesson is shared, the other two are new and come after it.
-  assert.equal((await a.request(`/members/${member.id}/renew`, "POST", { sessions: 3 })).status, 200);
+  assert.equal((await renewFor(a, db, member.id, 3)).status, 200);
   const rows = rowsOf(db, member.id);
   assert.equal(rows.length, 7);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, 7);
@@ -785,7 +789,7 @@ test("a renewal that would double-book the student is refused and changes nothin
   const date = new Date(Date.parse(last) + 7 * DAY_MS + 7 * HOUR_MS).toISOString().slice(0, 10);
   await openCourse(db, student, nam, learner.id, n.id, { sessions: 1, start_date: date });
   const before = { total: one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, rows: rowsOf(db, member.id).length, money: one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id) };
-  const clash = await student.request(`/members/${member.id}/renew`, "POST", { sessions: 2 });
+  const clash = await renewFor(student, db, member.id, 2);
   assert.equal(clash.status, 409, JSON.stringify(clash.data));
   assert.match(clash.data.error, /đã có buổi học khác/);
   assert.equal(one(db, "SELECT sessions_total FROM class_members WHERE id=?", member.id).sessions_total, before.total);
@@ -1048,4 +1052,88 @@ test("a family code works once, expires, resists guessing, and the child can end
   assert.equal((await link(second, (await mine()).code)).status, 429, "even a right guess is refused while blocked");
   assert.equal(one(db, "SELECT COUNT(*) n FROM family_links WHERE parent_id=?", dad.id).n, 0);
   assert.equal((await link(parent, (await mine()).code)).status, 201, "another parent is not affected");
+});
+
+// N5: one press, one renewal. The student says how many lessons the package had on their screen.
+test("renewing twice from the same screen holds the money once", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), tutor = client();
+  const learner = await student.login("student"), teacher = await tutor.login("chau");
+  const { member, cls } = await makeClass(db, student, tutor, learner.id, teacher.id);
+  const state = () => ({
+    wallet: one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id),
+    member: one(db, "SELECT sessions_total,held FROM class_members WHERE id=?", member.id),
+    lessons: one(db, "SELECT COUNT(*) n FROM session_members WHERE member_id=?", member.id).n,
+    told: one(db, "SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='package_renewed'", teacher.id).n,
+  });
+  const before = state();
+  const press = () => student.request(`/members/${member.id}/renew`, "POST", { sessions: 1, from_total: 2 });
+  const both = await Promise.all([press(), press()]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  assert.match(both.find((r) => r.status === 409).data.error, /vừa được gia hạn/);
+  const after = state();
+  assert.equal(after.wallet.held - before.wallet.held, 180000);
+  assert.equal(before.wallet.available - after.wallet.available, 180000);
+  assert.deepEqual([after.member.sessions_total, after.lessons, after.told], [3, before.lessons + 1, before.told + 1]);
+  // A page from before this rule has to be reloaded; it must not fall back to the unprotected way.
+  const old = await student.request(`/members/${member.id}/renew`, "POST", { sessions: 1 });
+  assert.equal(old.status, 409, JSON.stringify(old.data));
+  assert.match(old.data.error, /Tải lại trang/);
+  assert.deepEqual(state(), after);
+  // Seeing the new number, a second renewal is a real one.
+  const seen = (await student.request(`/classes/${cls.id}`)).data.members[0].sessions_total;
+  assert.equal(seen, 3);
+  assert.equal((await student.request(`/members/${member.id}/renew`, "POST", { sessions: 1, from_total: seen })).status, 200);
+  assert.equal(state().member.sessions_total, 4);
+});
+
+// N11: a package whose money does not add up is set aside for the administrators; everyone else carries on.
+test("one package that cannot be settled does not break classes, calendar or payouts for others", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), other = client(), tutor = client(), admin = client();
+  const learner = await student.login("student"), second = await other.login(extraStudent(db, "second")), teacher = await tutor.login("chau");
+  await admin.login("admin");
+  const broken = await makeClass(db, student, tutor, learner.id, teacher.id);
+  const finish = ({ member, cls }, days) => {
+    run(db, "UPDATE class_sessions SET starts_at=strftime('%Y-%m-%dT%H:%M:%fZ', starts_at, ?) WHERE class_id=?", `-${days} days`, cls.id);
+    run(db, "UPDATE session_members SET outcome='confirmed',tutor_confirmed_at=CURRENT_TIMESTAMP WHERE member_id=?", member.id);
+  };
+  finish(broken, 30);
+  const healthy = await makeClass(db, other, tutor, second.id, teacher.id);
+  finish(healthy, 60);
+  run(db, "UPDATE wallets SET held=0 WHERE user_id=?", learner.id); // the package says 360.000đ is held, the wallet says nothing is
+  const status = (id) => one(db, "SELECT status,held FROM class_members WHERE id=?", id);
+  for (const [who, path] of [[student, "/classes"], [other, "/classes"], [tutor, "/classes"], [tutor, `/schedule?from=${new Date(Date.now() - 90 * DAY_MS).toISOString()}&to=${new Date().toISOString()}`], [admin, "/admin/today"]]) {
+    const r = await who.request(path);
+    assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.data).slice(0, 200)}`);
+  }
+  assert.deepEqual({ ...status(healthy.member.id) }, { status: "ended", held: 0 });
+  // The broken one is untouched: nothing half-paid, nothing lost.
+  assert.deepEqual({ ...status(broken.member.id) }, { status: "active", held: 360000 });
+  assert.equal(one(db, "SELECT COUNT(*) n FROM session_members WHERE member_id=? AND settled=1", broken.member.id).n, 0);
+  assert.equal(one(db, "SELECT COUNT(*) n FROM wallet_entries WHERE ref=? AND kind IN ('lesson_paid','lesson_payout')", `member:${broken.member.id}`).n, 0);
+  const health = (await admin.request("/admin/health")).data;
+  assert.deepEqual(health.ledger.unsettled.map((u) => [u.member_id, u.class_id, u.error]), [[broken.member.id, broken.cls.id, "Số dư không đủ."]]);
+  assert.equal(health.warnings.find((w) => w.kind === "unsettled")?.n, 1);
+  // Once the wallet is put right the package settles by itself and the warning goes away.
+  run(db, "UPDATE wallets SET held=360000 WHERE user_id=?", learner.id);
+  assert.equal((await student.request("/classes")).status, 200);
+  assert.deepEqual({ ...status(broken.member.id) }, { status: "ended", held: 0 });
+  const healed = (await admin.request("/admin/health")).data;
+  assert.deepEqual(healed.ledger.unsettled, []);
+  assert.ok(!healed.warnings.some((w) => w.kind === "unsettled"));
+});
+
+// N6: the Worker reads this API to draw public pages. Those reads count per visitor, apart from the visitor's own calls.
+test("page reads have their own allowance per visitor, so one visitor cannot use up everyone's", async (t) => {
+  const { base } = await fixture(t, { limit: true, clientIp: (req) => req.headers["x-giasu-client-ip"] || "unknown" });
+  const hit = async (ip, n) => {
+    const out = [];
+    for (let i = 0; i < n; i += 50) out.push(...await Promise.all(Array.from({ length: Math.min(50, n - i) }, () => fetch(base + "/subjects", { headers: { "x-giasu-client-ip": ip } }).then(async (r) => { await r.arrayBuffer(); return r.status; }))));
+    return out.filter((s) => s === 429).length;
+  };
+  assert.equal(await hit("203.0.113.1", 241), 1, "a visitor's own calls keep the 240 limit");
+  assert.equal(await hit("page:203.0.113.1", 1200), 0, "pages still open for that visitor");
+  assert.ok(await hit("page:203.0.113.1", 1) === 1, "but not without end");
+  assert.equal(await hit("page:203.0.113.2", 5), 0, "and another visitor is unaffected");
 });
