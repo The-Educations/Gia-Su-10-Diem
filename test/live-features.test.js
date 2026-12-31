@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../server/local-db.js";
-import { all, one, run } from "../server/db.js";
+import { all, migrateDatabase, one, run } from "../server/db.js";
 import { seedCatalog, seedDemo } from "../server/seed.js";
 import { createApi } from "../server/api.js";
 import { processPhoto } from "../server/photo.js";
@@ -15,7 +15,6 @@ import { migrateClasses } from "../server/classes.js";
 import { contentSnapshot } from "../server/tutor-visibility.js";
 import { wallet } from "../server/wallet.js";
 import { sessionChatEvent } from "../server/chat-media.js";
-import { repairMisplacedChatEvents } from "../server/db.js";
 
 async function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "giasu-live-")), file = join(dir, "db.sqlite");
@@ -794,26 +793,36 @@ test("a renewal that would double-book the student is refused and changes nothin
   assert.deepEqual(one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id), before.money, "the money held for the renewal was rolled back");
 });
 
-test("startup repair gives a short active package the lessons it is missing, once, and tells both sides", async (t) => {
+// R2, R3: production migrates the database every time the server starts. A start must never schedule lessons:
+// a package can be short on purpose (it is being ended, or it is a free trial), and only people book lessons.
+test("a server start adds no lessons to a package that is being ended", async (t) => {
   const { db, client } = await fixture(t);
   const student = client(), tutor = client();
   const learner = await student.login("student"), teacher = await tutor.login("chau");
-  const { classId, member } = await openCourse(db, student, tutor, learner.id, teacher.id);
-  // What the old renewal left behind: paid for 6 lessons, scheduled 2.
-  run(db, "UPDATE class_members SET sessions_total=6 WHERE id=?", member.id);
-  // An ended package is history and must not be touched, even if it looks short.
-  const other = (await client().login(extraStudent(db, "second-student"))).id;
-  const endedId = Number(run(db, "INSERT INTO class_members(class_id,student_id,sessions_total,rate,held,status) VALUES (?,?,5,100000,0,'ended')", classId, other).lastInsertRowid);
-  const notices = () => all(db, "SELECT user_id,subject,link FROM notifications WHERE kind='package_repaired' ORDER BY user_id");
-  migrateClasses(db);
-  const rows = rowsOf(db, member.id);
-  assert.equal(rows.length, 6, "the missing lessons were added");
-  assert.ok(rows.slice(2).every((r) => r.starts_at > rows[1].starts_at && Date.parse(r.starts_at) >= Date.now() + HOUR_MS - 5000));
-  assert.deepEqual(notices().map((x) => [x.user_id, x.subject, x.link]).sort(), [[learner.id, "4", `/classes/${classId}`], [teacher.id, "4", `/classes/${classId}`]].sort());
-  assert.equal(rowsOf(db, endedId).length, 0, "the ended package is left alone");
-  migrateClasses(db);
-  assert.equal(rowsOf(db, member.id).length, 6, "running it again changes nothing");
-  assert.equal(notices().length, 2, "and tells nobody twice");
+  const { member } = await openCourse(db, student, tutor, learner.id, teacher.id);
+  // The first lesson is over and unconfirmed, so the package stays active after it is ended.
+  run(db, "UPDATE class_sessions SET starts_at=? WHERE id=?", new Date(Date.now() - 3 * HOUR_MS).toISOString(), rowsOf(db, member.id)[0].id);
+  run(db, "UPDATE class_members SET sessions_total=4 WHERE id=?", member.id); // short, as the old renewal left it
+  assert.equal((await student.request(`/members/${member.id}/end`, "POST")).status, 200);
+  assert.equal(one(db, "SELECT status FROM class_members WHERE id=?", member.id).status, "active");
+  const before = rowsOf(db, member.id), money = one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id);
+  migrateDatabase(db);
+  migrateDatabase(db);
+  assert.deepEqual(rowsOf(db, member.id), before, "the ending package keeps exactly its lessons");
+  assert.deepEqual(one(db, "SELECT available,held FROM wallets WHERE user_id=?", learner.id), money);
+  assert.equal(one(db, "SELECT COUNT(*) n FROM notifications WHERE kind='package_repaired'").n, 0);
+});
+
+test("a server start adds no free lessons to a trial package", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), tutor = client();
+  const learner = await student.login("student"), teacher = await tutor.login("chau");
+  const { member } = await openCourse(db, student, tutor, learner.id, teacher.id, { sessions: 1 });
+  run(db, "UPDATE class_members SET rate=0,sessions_total=5 WHERE id=?", member.id); // a trial once renewed for 0đ
+  const before = rowsOf(db, member.id);
+  migrateDatabase(db);
+  assert.deepEqual(rowsOf(db, member.id), before, "the tutor owes no extra free lessons");
+  assert.equal(one(db, "SELECT COUNT(*) n FROM notifications WHERE kind='package_repaired'").n, 0);
 });
 
 // Lỗi 13: in a group class a student's action reaches only that student's own conversation with the tutor.
@@ -878,24 +887,25 @@ test("sessionChatEvent forces a student's card into their own conversation, what
   assert.equal(cards(db, sa.id, teacher.id).length + cards(db, sb.id, teacher.id).length, 1, "an empty list writes nothing");
 });
 
-test("startup repair removes event cards sent by someone outside the conversation, and nothing else", async (t) => {
+// R1: a start used to delete every card whose sender is not one of the two people, administrators' warnings included.
+test("an administrator's warning stays in the conversation after the server restarts", async (t) => {
   const { db, client } = await fixture(t);
-  const b = client(), a = client(), tutor = client();
-  const sb = await b.login("student"), sa = await a.login(extraStudent(db, "second-student")), teacher = await tutor.login("chau");
-  await groupClass(db, b, a, tutor, sb, sa, teacher, 1);
-  const thread = one(db, "INSERT INTO inquiries(student_id,tutor_id) VALUES (?,?) ON CONFLICT DO NOTHING RETURNING id", sb.id, teacher.id)?.id || one(db, "SELECT id FROM inquiries WHERE student_id=? AND tutor_id=?", sb.id, teacher.id).id;
-  const add = (sender, body, isEvent) => Number(run(db, "INSERT INTO inquiry_messages(inquiry_id,sender_id,body,is_event) VALUES (?,?,?,?)", thread, sender, body, isEvent).lastInsertRowid);
-  const stray = add(sa.id, "đã báo vấn đề buổi học", 1);       // A's card in B's conversation: the bug
-  const own = add(sb.id, "đã hủy buổi học", 1);                  // B's own card: valid
-  const tutors = add(teacher.id, "đã xác nhận buổi học", 1);     // the tutor's card: valid
-  const chat = add(sa.id, "tin nhắn thường", 0);                 // not an event: never touched
-  repairMisplacedChatEvents(db);
-  const left = new Set(all(db, "SELECT id FROM inquiry_messages WHERE inquiry_id=?", thread).map((r) => r.id));
-  assert.equal(left.has(stray), false, "the misplaced card is gone");
-  assert.deepEqual([own, tutors, chat].map((id) => left.has(id)), [true, true, true], "valid cards and real messages stay");
-  const count = one(db, "SELECT COUNT(*) n FROM inquiry_messages").n;
-  repairMisplacedChatEvents(db);
-  assert.equal(one(db, "SELECT COUNT(*) n FROM inquiry_messages").n, count, "running it again changes nothing");
+  const student = client(), tutor = client(), admin = client();
+  const learner = await student.login("student"), teacher = await tutor.login("chau"), boss = await admin.login("admin");
+  run(db, "INSERT OR IGNORE INTO inquiries(student_id,tutor_id) VALUES (?,?)", learner.id, teacher.id);
+  const thread = one(db, "SELECT id FROM inquiries WHERE student_id=? AND tutor_id=?", learner.id, teacher.id).id;
+  run(db, "INSERT INTO inquiry_messages(inquiry_id,sender_id,body,flagged) VALUES (?,?,'liên hệ ngoài nền tảng',1)", thread, teacher.id);
+  const warned = await admin.request("/admin/safety/warn", "POST", { kind: "inquiry", thread_id: thread, note: "Lần đầu." });
+  assert.equal(warned.status, 200, JSON.stringify(warned.data));
+  const messages = () => all(db, "SELECT * FROM inquiry_messages ORDER BY id");
+  const before = messages();
+  assert.ok(before.some((m) => m.sender_id === boss.id && m.is_event && /^Nhắc từ quản trị/.test(m.body)));
+  migrateDatabase(db);
+  migrateDatabase(db);
+  assert.deepEqual(messages(), before, "a start changes no message");
+  const seen = await student.request(`/inquiries/${thread}/messages`);
+  assert.equal(seen.status, 200);
+  assert.match(JSON.stringify(seen.data), /Nhắc từ quản trị/);
 });
 
 // Biểu tượng vai trò: the conversation lists say who the other person is, so the page can show their role mark.
