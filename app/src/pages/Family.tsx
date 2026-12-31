@@ -17,7 +17,7 @@ type Child = {
   id: number; name: string; school: string; available: number; held: number; pending_offers: number;
   classes: { id: number; title: string; color: string; sessions_total: number; done: number; status: string; next_at: string | null }[];
 };
-type Family = { role: "parent"; children: Child[] } | { role: "student"; code: string; parents: { id: number; name: string }[] };
+type Family = { role: "parent"; children: Child[] } | { role: "student"; code: string; expires_at: string; parents: { id: number; name: string }[] };
 
 function LinkForm({ onLinked }: { onLinked: () => void }) {
   const { t } = useI18n(), [code, setCode] = useState(""), [busy, setBusy] = useState(false);
@@ -39,9 +39,14 @@ function LinkForm({ onLinked }: { onLinked: () => void }) {
 }
 
 export function StudentCode() {
-  const { t } = useI18n(), result = useLoad<Family>("/family");
+  const { t, lang } = useI18n(), result = useLoad<Family>("/family");
   if (!result.data || result.data.role !== "student") return null;
   const f = result.data;
+  async function change(path: string, method: string, done: string) {
+    try { await api(path, method); toast.success(done); }
+    catch (err) { toast.error((err as Error).message); }
+    result.reload();
+  }
   return (
     <section className="family-code-card">
       <h2>{t("Liên kết với phụ huynh")}</h2>
@@ -50,9 +55,20 @@ export function StudentCode() {
       <div className="family-code">
         <strong>{f.code}</strong>
         <Button variant="ghost" size="icon" aria-label={t("Chép mã")} onClick={() => navigator.clipboard?.writeText(f.code).then(() => toast.success(t("Đã chép")))}><Copy /></Button>
-        <Button variant="ghost" size="icon" aria-label={t("Đổi mã")} onClick={async () => { await api("/family/code", "POST"); result.reload(); }}><RefreshCw /></Button>
+        <Button variant="ghost" size="icon" aria-label={t("Đổi mã")} onClick={() => change("/family/code", "POST", t("Đã đổi mã"))}><RefreshCw /></Button>
       </div>
-      {f.parents.length > 0 && <p className="muted">{t("Đã liên kết: {names}", { names: f.parents.map((p) => p.name).join(", ") })}</p>}
+      <p>{t("Mã dùng được một lần, hết hạn lúc {time}. Chỉ đưa mã cho phụ huynh của bạn.", { time: `${timeOf(f.expires_at)} · ${dayOf(f.expires_at, lang)}` })}</p>
+      {f.parents.length > 0 && (
+        <ul className="family-parents" aria-label={t("Phụ huynh đã liên kết")}>
+          {f.parents.map((p) => (
+            <li key={p.id}>
+              <span>{t("Đã liên kết: {names}", { names: p.name })}</span>
+              <Button variant="ghost" size="sm" className="danger-text" aria-label={t("Gỡ liên kết với {name}", { name: p.name })}
+                onClick={() => { if (confirm(t("Gỡ liên kết với {name}? Người này sẽ không còn xem được lịch học, lớp và số dư của bạn, và sẽ được báo.", { name: p.name }))) change(`/family/${p.id}`, "DELETE", t("Đã gỡ liên kết")); }}>{t("Gỡ liên kết")}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

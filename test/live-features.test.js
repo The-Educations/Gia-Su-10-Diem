@@ -935,3 +935,117 @@ test("conversation lists give the other side's role: tutor, student, parent, or 
   const owners = Object.fromEntries((await admin.request("/support")).data.map((th) => [th.user_id, th.owner_role]));
   assert.deepEqual([owners[s.id], owners[p.id], owners[c.id]], ["student", "parent", "tutor"]);
 });
+
+// N1, M3: the lesson payload carried the private survey and the text of a report to people it was never meant for.
+test("a lesson's private survey is for its student and the administrators, a report's text for administrators only", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), tutor = client(), parent = client(), admin = client();
+  const learner = await student.login("student"), teacher = await tutor.login("chau"), mum = await parent.login("parent");
+  await admin.login("admin");
+  run(db, "UPDATE users SET learner_type='parent' WHERE id=?", mum.id);
+  run(db, "INSERT OR IGNORE INTO family_links(parent_id,student_id) VALUES (?,?)", mum.id, learner.id);
+  const { classId, member } = await openCourse(db, student, tutor, learner.id, teacher.id, { sessions: 3 });
+  const [rated, reported] = rowsOf(db, member.id);
+  for (const [i, s] of [rated, reported].entries()) run(db, "UPDATE class_sessions SET starts_at=? WHERE id=?", new Date(Date.now() - (5 + 3 * i) * HOUR_MS).toISOString(), s.id);
+  assert.equal((await student.request(`/sessions/${rated.id}/rating`, "PUT", { rating: 2, answers: { clear: false }, comment: "BIMAT-khao-sat" })).status, 200);
+  assert.equal((await student.request(`/sessions/${reported.id}/dispute`, "POST", { reason: "BIMAT-bao-cao" })).status, 200);
+  run(db, "UPDATE class_members SET reported=1,reported_reason='BIMAT-ly-do',reported_by=? WHERE id=?", teacher.id, member.id);
+  const range = `from=${new Date(Date.now() - DAY_MS).toISOString()}&to=${new Date(Date.now() + DAY_MS).toISOString()}`;
+  for (const who of [tutor, parent, student]) {
+    for (const path of [`/classes/${classId}`, "/classes", `/schedule?${range}`]) {
+      const r = await who.request(path), text = JSON.stringify(r.data);
+      assert.equal(r.status, 200, path);
+      assert.doesNotMatch(text, /BIMAT-(bao-cao|ly-do)/, `${path}: the text of a report stays with administrators`);
+      if (who !== student) assert.doesNotMatch(text, /BIMAT-khao-sat|"clear"/, `${path}: the survey is private`);
+    }
+    if (who !== student) for (const s of (await who.request(`/classes/${classId}`)).data.sessions) assert.equal(s.rating, null, "the stars of one lesson are private");
+  }
+  // The student still finds their own answers in the form, and administrators still see everything.
+  const own = (await student.request(`/schedule?${range}`)).data.find((s) => s.id === rated.id);
+  assert.deepEqual([own.rating, own.comment, JSON.parse(own.survey).clear], [2, "BIMAT-khao-sat", false]);
+  const seen = JSON.stringify((await admin.request(`/classes/${classId}`)).data);
+  for (const secret of ["BIMAT-khao-sat", "BIMAT-bao-cao"]) assert.ok(seen.includes(secret), secret);
+});
+
+// N21: an allowlist, so a column added to `tutors` later cannot become public unnoticed.
+test("a public tutor profile carries only the fields meant for everyone", async (t) => {
+  const { db, client } = await fixture(t);
+  const guest = client(), tutor = client();
+  const teacher = await tutor.login("chau");
+  run(db, "UPDATE tutors SET violations=3,moderation_note='BIMAT' WHERE user_id=?", teacher.id);
+  const PUBLIC = ["user_id", "name", "demo", "timezone", "headline", "bio", "location", "province_code", "ward_code", "mode", "rate", "experience", "education",
+    "subjects", "levels", "goals", "education_history", "profile_sections", "teaching_style", "lesson_plan", "profile_theme", "theme_inventory", "accepts_trial",
+    "tutor_kind", "intro_video", "sample_video", "area_lat", "area_lng", "area_km", "area_blurred", "weekly_blocks", "verified", "trust", "rating", "review_count",
+    "active_students", "photo_url", "banner_url", "slots", "reviews", "gallery"];
+  const list = (await guest.request("/tutors")).data, one_ = (await guest.request(`/tutors/${teacher.id}`)).data;
+  assert.ok(list.length > 0);
+  for (const row of [...list, one_]) assert.deepEqual(Object.keys(row).filter((k) => !PUBLIC.includes(k)), []);
+});
+
+// B2, N22: deleting an account must take its school record and personal calendar with it.
+test("deleting a student erases the school record, personal events and family links, and frees the student code", async (t) => {
+  const { db, client } = await fixture(t);
+  const admin = client(), student = client(), parent = client();
+  await admin.login("admin");
+  const learner = await student.login("student"), mum = await parent.login("parent");
+  run(db, "UPDATE users SET learner_type='parent' WHERE id=?", mum.id);
+  run(db, "INSERT OR IGNORE INTO family_links(parent_id,student_id) VALUES (?,?)", mum.id, learner.id);
+  await student.request("/family");
+  run(db, "INSERT OR REPLACE INTO student_verifications(user_id,school,grade,student_code,status) VALUES (?,'THCS Bí Mật','9','HS2026','approved')", learner.id);
+  run(db, "INSERT INTO verification_files(id,user_id,mime,size,sha256) VALUES ('hoc-ba',?,'image/webp',4,'hash-hoc-ba')", learner.id);
+  run(db, "INSERT INTO verification_file_chunks VALUES ('hoc-ba',0,?)", Buffer.from("test"));
+  const at = (h) => new Date(Date.now() + h * HOUR_MS).toISOString();
+  assert.equal((await student.request("/calendar-events", "POST", { title: "Khám bệnh", starts_at: at(1), ends_at: at(2), note: "riêng tư" })).status, 201);
+  // Somebody else's records must survive.
+  const other = extraStudent(db, "second-student"), otherId = one(db, "SELECT id FROM users WHERE email=?", `${other}@demo.giasu.test`).id;
+  run(db, "INSERT INTO verification_files(id,user_id,mime,size,sha256) VALUES ('cua-ban',?,'image/webp',4,'hash-khac')", otherId);
+  run(db, "INSERT INTO verification_file_chunks VALUES ('cua-ban',0,?)", Buffer.from("test"));
+  run(db, "INSERT INTO calendar_events(user_id,title,starts_at,ends_at) VALUES (?,'Của bạn',?,?)", otherId, at(1), at(2));
+  assert.equal((await admin.request(`/admin/users/${learner.id}`, "DELETE", { email: learner.email })).status, 200);
+  for (const [table, column] of [["student_verifications", "user_id"], ["verification_files", "user_id"], ["calendar_events", "user_id"], ["family_links", "student_id"], ["family_codes", "student_id"]])
+    assert.equal(one(db, `SELECT COUNT(*) n FROM ${table} WHERE ${column}=?`, learner.id).n, 0, table);
+  assert.deepEqual(all(db, "SELECT file_id FROM verification_file_chunks WHERE file_id IN ('hoc-ba','cua-ban')").map((r) => r.file_id), ["cua-ban"], "the file itself is gone, the other student's stays");
+  assert.equal(one(db, "SELECT COUNT(*) n FROM calendar_events WHERE user_id=?", otherId).n, 1);
+  assert.equal(one(db, "SELECT COUNT(*) n FROM student_verifications WHERE student_code='HS2026'").n, 0, "the person can verify a new account");
+});
+
+// N3: an invite code opens a child's classes and balance, so it is short-lived, single-use and not guessable.
+test("a family code works once, expires, resists guessing, and the child can end the link", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), parent = client(), second = client();
+  const learner = await student.login("student"), mum = await parent.login("parent");
+  run(db, "DELETE FROM family_links");
+  run(db, "UPDATE users SET learner_type='parent' WHERE id=?", mum.id);
+  const dadSlug = extraStudent(db, "second-parent");
+  run(db, "UPDATE users SET learner_type='parent' WHERE email=?", `${dadSlug}@demo.giasu.test`);
+  const dad = await second.login(dadSlug);
+  const link = (who, code) => who.request("/family/link", "POST", { code });
+  const mine = async () => (await student.request("/family")).data;
+
+  const first = await mine();
+  assert.ok(Date.parse(first.expires_at) > Date.now() && Date.parse(first.expires_at) <= Date.now() + DAY_MS);
+  assert.equal((await mine()).code, first.code, "looking again keeps the code");
+  run(db, "UPDATE family_codes SET expires=? WHERE student_id=?", Date.now() - 1000, learner.id);
+  assert.equal((await link(parent, first.code)).status, 404, "an expired code opens nothing");
+  const next = await mine();
+  assert.notEqual(next.code, first.code, "an expired code is replaced");
+  // A code from before expiry existed has no date: it counts as expired.
+  run(db, "UPDATE family_codes SET expires=0 WHERE student_id=?", learner.id);
+  assert.equal((await link(parent, next.code)).status, 404);
+
+  const live = (await mine()).code;
+  assert.equal((await link(parent, live)).status, 201);
+  assert.equal((await link(second, live)).status, 404, "a used code cannot link a second person");
+  assert.notEqual((await mine()).code, live);
+  assert.deepEqual((await mine()).parents.map((p) => p.id), [mum.id]);
+
+  assert.equal((await student.request(`/family/${mum.id}`, "DELETE")).status, 200);
+  assert.deepEqual((await parent.request("/family")).data.children, [], "the parent sees nothing any more");
+
+  let status;
+  for (let i = 0; i < 12; i++) status = (await link(second, "ZZZZZZ")).status;
+  assert.equal(status, 429, "guessing is stopped");
+  assert.equal((await link(second, (await mine()).code)).status, 429, "even a right guess is refused while blocked");
+  assert.equal(one(db, "SELECT COUNT(*) n FROM family_links WHERE parent_id=?", dad.id).n, 0);
+  assert.equal((await link(parent, (await mine()).code)).status, 201, "another parent is not affected");
+});

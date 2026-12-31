@@ -88,3 +88,27 @@ test("a parent follows the child's classes read-only on mobile", async ({ page }
   await expect(page.getByRole("button", { name: /Gia hạn/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("a student sees when the family code expires and can end a parent's link", async ({ page }) => {
+  await login(page, "student");
+  const { code } = await (await page.request.get("/api/family")).json();
+  await login(page, "profile-parent");
+  expect((await page.request.post("/api/family/link", { data: { code } })).status()).toBe(201);
+  const me = (await (await page.request.get("/api/auth/me")).json()).user;
+  await login(page, "student");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/app/family");
+  const card = page.locator(".family-code-card");
+  await expect(card).toContainText("Mã dùng được một lần, hết hạn lúc");
+  await expect(card.locator(".family-code strong")).not.toHaveText(code);
+  const unlink = card.getByRole("button", { name: `Gỡ liên kết với ${me.name}` });
+  await expect(unlink).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/family-unlink-360.png" });
+  page.once("dialog", (d) => d.accept());
+  await unlink.click();
+  await expect(unlink).toHaveCount(0);
+  await login(page, "profile-parent");
+  const children = (await (await page.request.get("/api/family")).json()).children;
+  expect(children).toEqual([]);
+});

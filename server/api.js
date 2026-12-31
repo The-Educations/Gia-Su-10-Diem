@@ -255,7 +255,9 @@ export function createApi(
     ).map(({ moderation_note, reserved_weekly_blocks, published, ...draft }) => {
       // Students see the last approved content while an edit awaits review.
       const { published: _snapshot, area_lat: _al, area_lng: _lg, ...visible } = publicView({ ...draft, published });
-      const t = preview ? draft : { ...visible, ...publicAreaFields(draft) };
+      // Review state and the violation count are between the tutor and the administrators.
+      const { status: _status, review_revision: _revision, violations: _violations, ...open } = visible;
+      const t = preview ? draft : { ...open, ...publicAreaFields(draft) };
       const score = trust.public(t.user_id);
       return {
       ...t,
