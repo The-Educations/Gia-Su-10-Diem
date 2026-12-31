@@ -544,7 +544,6 @@ export const enMore: Record<string, string> = {
   "Miễn phí": "Free",
   "Mã 6 số đã gửi đến": "A 6-digit code was sent to",
   "Mã gồm 6 ký tự.": "The code has 6 characters.",
-  "Mã không đúng hoặc đã được đổi. Hỏi con mã mới trong Cài đặt.": "Wrong or changed code. Ask your child for the new code in their Settings.",
   "Mã môn (chữ thường, số, dấu gạch ngang)": "Subject code (lowercase letters, numbers, hyphens)",
   "Mã môn đã được sử dụng. Chọn mã mới.": "This subject code is taken. Choose another.",
   "Mã mời thuộc tài khoản học sinh.": "Invite codes belong to student accounts.",
@@ -1927,4 +1926,14 @@ export const enMore: Record<string, string> = {
   "Vài người đồng hành của em": "Meet a few of our tutors",
   "Xem tất cả gia sư": "See all tutors",
   "✓ Đã xác minh hồ sơ": "✓ Verified profile",
+  // Family code: short-lived, single use, and the child can end a link.
+  "Đã đổi mã": "Code changed",
+  "Mã dùng được một lần, hết hạn lúc {time}. Chỉ đưa mã cho phụ huynh của bạn.": "The code works once and expires at {time}. Only give it to your parent.",
+  "Phụ huynh đã liên kết": "Linked parents",
+  "Gỡ liên kết": "Unlink",
+  "Gỡ liên kết với {name}": "Unlink {name}",
+  "Gỡ liên kết với {name}? Người này sẽ không còn xem được lịch học, lớp và số dư của bạn, và sẽ được báo.": "Unlink {name}? They will no longer see your lessons, classes and balance, and they will be told.",
+  "Đã gỡ liên kết": "Unlinked",
+  "Mã không đúng hoặc đã hết hạn. Hỏi con mã mới trong Cài đặt.": "The code is wrong or has expired. Ask your child for a new one in Settings.",
+  "Bạn nhập sai mã quá nhiều lần. Thử lại sau một giờ.": "Too many wrong codes. Try again in an hour.",
 };

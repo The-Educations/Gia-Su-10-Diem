@@ -231,6 +231,20 @@ const sessionSql = `SELECT cs.*, c.title, c.color, c.tutor_id, c.subject_id, c.m
   FROM class_sessions cs JOIN classes c ON c.id=cs.class_id LEFT JOIN session_members sm ON sm.session_id=cs.id
   LEFT JOIN class_members m ON m.id=sm.member_id LEFT JOIN users u ON u.id=m.student_id JOIN users t ON t.id=c.tutor_id`;
 
+// What one lesson row may show. Administrators see all of it. The survey (stars, answers, comment) is private to
+// the student who wrote it, and the text of a report is for administrators only: a tutor or a parent never gets either.
+function lessonFor(row, user) {
+  if (user.role === "admin") return row;
+  const { note: _report, ...rest } = row;
+  return row.student_id === user.id ? rest : { ...rest, rating: null, survey: "{}", comment: "" };
+}
+// Why a review was reported, and by whom, is for administrators only.
+function memberFor(member, user) {
+  if (user.role === "admin") return member;
+  const { reported: _flag, reported_reason: _reason, reported_by: _by, ...rest } = member;
+  return rest;
+}
+
 export function registerClasses(app, db, auth, audit) {
   const member = (sessionId, user) => {
     const rows = all(db, `${sessionSql} WHERE cs.id=?`, sessionId);
@@ -255,7 +269,7 @@ export function registerClasses(app, db, auth, audit) {
     const kids = childrenOf(db, user.id), mine = (m) => m.student_id === user.id || kids.includes(m.student_id);
     const allowed = c.tutor_id === user.id || members.some(mine) || user.role === "admin";
     if (!allowed) fail(404, "Không tìm thấy lớp.");
-    return { ...c, schedule: JSON.parse(c.schedule), members: c.tutor_id === user.id || user.role === "admin" ? members : members.filter(mine) };
+    return { ...c, schedule: JSON.parse(c.schedule), members: (c.tutor_id === user.id || user.role === "admin" ? members : members.filter(mine)).map((m) => memberFor(m, user)) };
   };
 
   app.get("/api/classes", auth("student", "tutor"), (req, res) => {
@@ -272,7 +286,7 @@ export function registerClasses(app, db, auth, audit) {
     upkeep(db);
     const id = z.coerce.number().int().positive().parse(req.params.id), c = classFor(id, req.user);
     const own = new Set(c.members.map((m) => m.student_id));
-    const sessions = attachSessionNotes(db, all(db, `${sessionSql} WHERE cs.class_id=? ORDER BY cs.starts_at`, id).filter((s) => c.tutor_id === req.user.id || req.user.role === "admin" || own.has(s.student_id)));
+    const sessions = attachSessionNotes(db, all(db, `${sessionSql} WHERE cs.class_id=? ORDER BY cs.starts_at`, id).filter((s) => c.tutor_id === req.user.id || req.user.role === "admin" || own.has(s.student_id)).map((s) => lessonFor(s, req.user)));
     const progress = memberProgressStats(db, id);
     for (const m of c.members) {
       const st = progress.get(m.id) || { minutes_done: 0, upcoming: 0 };
@@ -289,7 +303,7 @@ export function registerClasses(app, db, auth, audit) {
   app.get("/api/schedule", auth("student", "tutor"), (req, res) => {
     upkeep(db);
     const q = z.object({ from: z.string().max(30), to: z.string().max(30) }).parse(req.query);
-    res.json(all(db, `${sessionSql} WHERE cs.starts_at>=? AND cs.starts_at<? AND cs.status<>'cancelled' AND (c.tutor_id=? OR m.student_id=?) ORDER BY cs.starts_at`, q.from, q.to, req.user.id, req.user.id));
+    res.json(all(db, `${sessionSql} WHERE cs.starts_at>=? AND cs.starts_at<? AND cs.status<>'cancelled' AND (c.tutor_id=? OR m.student_id=?) ORDER BY cs.starts_at`, q.from, q.to, req.user.id, req.user.id).map((s) => lessonFor(s, req.user)));
   });
 
   app.post("/api/sessions/:id/confirm", auth("student", "tutor"), (req, res) => {
