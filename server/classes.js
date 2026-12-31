@@ -33,6 +33,7 @@ export function migrateClasses(db) {
     proposal_id INTEGER, sessions_total INTEGER NOT NULL, rate INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active', review TEXT NOT NULL DEFAULT '', reviewed_at TEXT, published_rating REAL,
     reminded_at TEXT, joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, ended_at TEXT);
+  CREATE TABLE IF NOT EXISTS settle_problems (member_id INTEGER PRIMARY KEY REFERENCES class_members(id), error TEXT NOT NULL, since TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE INDEX IF NOT EXISTS class_members_student ON class_members(student_id, status);
   CREATE TABLE IF NOT EXISTS class_sessions (
     id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL REFERENCES classes(id), starts_at TEXT NOT NULL, minutes INTEGER NOT NULL,
@@ -210,20 +211,33 @@ function settle(db, memberId, { final = false } = {}) {
   }
 }
 
+// Each package settles on its own: one whose money does not add up is left as it is
+// and listed for the administrators, instead of failing every reader's request.
+function settleAlone(db, memberId, options) {
+  try {
+    transaction(db, () => {
+      settle(db, memberId, options);
+      run(db, "DELETE FROM settle_problems WHERE member_id=?", memberId);
+    });
+  } catch (e) {
+    const error = String(e?.message || e).slice(0, 300);
+    if (run(db, "INSERT INTO settle_problems(member_id,error) VALUES (?,?) ON CONFLICT(member_id) DO UPDATE SET error=excluded.error WHERE error!=excluded.error", memberId, error).changes)
+      console.error(`Package ${memberId} could not be settled:`, error);
+  }
+}
+
 // Lazy upkeep on every read: auto-confirm after the window, settle finished
 // packages, and pay last month's confirmed lessons on long packages.
 export function upkeep(db) {
   const s = settings(db), now = Date.now();
   const cutoff = new Date(now - s.confirm_hours * HOUR).toISOString();
-  transaction(db, () => {
-    run(db, `UPDATE session_members SET outcome='confirmed' WHERE outcome='pending' AND (tutor_confirmed_at IS NOT NULL OR student_confirmed_at IS NOT NULL)
-      AND session_id IN (SELECT id FROM class_sessions WHERE status='scheduled' AND datetime(starts_at, '+' || minutes || ' minutes') < datetime(?))`, cutoff);
-    for (const m of all(db, `SELECT m.id FROM class_members m WHERE m.status='active' AND NOT EXISTS (
-      SELECT 1 FROM session_members sm WHERE sm.member_id=m.id AND sm.outcome IN ('pending','disputed'))`)) settle(db, m.id, { final: true });
-    const month = vnMonth(new Date(now).toISOString());
-    for (const m of all(db, `SELECT DISTINCT sm.member_id id FROM session_members sm JOIN class_sessions cs ON cs.id=sm.session_id
-      JOIN class_members m ON m.id=sm.member_id WHERE m.status='active' AND sm.settled=0 AND sm.outcome='confirmed' AND substr(datetime(cs.starts_at,'+7 hours'),1,7) < ?`, month)) settle(db, m.id);
-  });
+  run(db, `UPDATE session_members SET outcome='confirmed' WHERE outcome='pending' AND (tutor_confirmed_at IS NOT NULL OR student_confirmed_at IS NOT NULL)
+    AND session_id IN (SELECT id FROM class_sessions WHERE status='scheduled' AND datetime(starts_at, '+' || minutes || ' minutes') < datetime(?))`, cutoff);
+  for (const m of all(db, `SELECT m.id FROM class_members m WHERE m.status='active' AND NOT EXISTS (
+    SELECT 1 FROM session_members sm WHERE sm.member_id=m.id AND sm.outcome IN ('pending','disputed'))`)) settleAlone(db, m.id, { final: true });
+  const month = vnMonth(new Date(now).toISOString());
+  for (const m of all(db, `SELECT DISTINCT sm.member_id id FROM session_members sm JOIN class_sessions cs ON cs.id=sm.session_id
+    JOIN class_members m ON m.id=sm.member_id WHERE m.status='active' AND sm.settled=0 AND sm.outcome='confirmed' AND substr(datetime(cs.starts_at,'+7 hours'),1,7) < ?`, month)) settleAlone(db, m.id);
 }
 
 const sessionSql = `SELECT cs.*, c.title, c.color, c.tutor_id, c.subject_id, c.mode, c.meeting_url, sm.member_id, sm.tutor_confirmed_at, sm.student_confirmed_at, sm.outcome, sm.rating, sm.survey, sm.comment, sm.note, sm.settled,
@@ -463,11 +477,15 @@ export function registerClasses(app, db, auth, audit) {
     res.json({ ok: true });
   });
   app.post("/api/members/:id/renew", auth("student"), (req, res) => {
-    const { sessions } = z.object({ sessions: z.number().int().min(1).max(60) }).parse(req.body);
+    // from_total is the package size the student was looking at. It only changes when a renewal goes through, so a
+    // second press, a retry or another tab no longer matches and cannot hold the money again.
+    const { sessions, from_total } = z.object({ sessions: z.number().int().min(1).max(60), from_total: z.number().int().optional() }).parse(req.body);
+    if (from_total === undefined) fail(409, "Trang này đã cũ. Tải lại trang rồi gia hạn.");
     transaction(db, () => {
       const m = one(db, "SELECT m.*,c.tutor_id,c.subject_id FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.id=? AND m.student_id=? AND m.status='active'", req.params.id, req.user.id);
       if (!m) fail(404, "Gói học đã kết thúc. Gửi đề nghị mới để học tiếp.");
       if (isTrialMember(m)) fail(409, "Buổi học thử chỉ có một buổi. Gửi đề nghị theo khóa cho gia sư để học tiếp.");
+      if (m.sessions_total !== from_total) fail(409, "Gói này vừa được gia hạn. Xem lại số buổi trước khi gia hạn thêm.");
       const cost = sessions * m.rate;
       move(db, req.user.id, "offer_hold", { amount: -cost, held: cost, ref: `member:${m.id}` });
       run(db, "UPDATE class_members SET sessions_total=sessions_total+?,held=held+? WHERE id=?", sessions, cost, m.id);
@@ -612,10 +630,14 @@ export function registerClasses(app, db, auth, audit) {
     const withdrawalBad = all(db, `SELECT w.id,w.status,w.amount,COALESCE(e.h,0) held
       FROM withdrawals w LEFT JOIN (SELECT ref,SUM(held) h FROM wallet_entries WHERE ref LIKE 'withdrawal:%' GROUP BY ref) e ON e.ref='withdrawal:'||w.id
       WHERE (w.status='requested' AND COALESCE(e.h,0)!=w.amount) OR (w.status IN ('paid','rejected') AND COALESCE(e.h,0)!=0) LIMIT 20`);
+    const unsettled = all(db, `SELECT p.member_id,m.class_id,c.title,u.name AS student_name,m.held,p.error,p.since
+      FROM settle_problems p JOIN class_members m ON m.id=p.member_id JOIN classes c ON c.id=m.class_id JOIN users u ON u.id=m.student_id
+      WHERE m.status='active' ORDER BY p.since LIMIT 20`);
     const issues = mismatches.length + negatives.length + depositMismatch.length + doubleCredits.length + withdrawalBad.length;
-    const ledger = { ok: issues === 0, issues, wallet: mismatches, negatives, deposits: depositMismatch, double_credits: doubleCredits, withdrawals: withdrawalBad };
+    const ledger = { ok: issues === 0, issues, wallet: mismatches, negatives, deposits: depositMismatch, double_credits: doubleCredits, withdrawals: withdrawalBad, unsettled };
     const warnings = [];
     if (!ledger.ok) warnings.push({ kind: "ledger", n: issues, to: "system" });
+    if (unsettled.length) warnings.push({ kind: "unsettled", n: unsettled.length, to: "system" });
     if (!payments.bank_webhook && !payments.gateway) warnings.push({ kind: "payments", n: 0, to: "finance" });
     if (pendingDeposits > 0 && (!lastReceived || Date.parse(lastReceived) < day)) warnings.push({ kind: "webhook", n: pendingDeposits, to: "finance" });
     if (unmatched > 0) warnings.push({ kind: "unmatched", n: unmatched, to: "finance" });

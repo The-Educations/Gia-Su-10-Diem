@@ -150,7 +150,7 @@ async function everyFlow(f) {
   await ok(admin.request(`/admin/sessions/${disputed.id}/resolve`, "POST", { member_id: member.id, outcome: "refunded" }));
 
   await ok(tutor.request(`/members/${member.id}/remind`, "POST"));
-  await ok(student.request(`/members/${member.id}/renew`, "POST", { sessions: 2 }));
+  await ok(student.request(`/members/${member.id}/renew`, "POST", { sessions: 2, from_total: member.sessions_total }));
   await ok(student.request(`/members/${member.id}/end`, "POST"));
 
   await ok(student.request("/wallet/withdrawals", "POST", { amount: 100000, bank_name: "MB Bank", account_number: SECRETS.account, account_name: SECRETS.holder }), 201);

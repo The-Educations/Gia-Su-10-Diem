@@ -1936,4 +1936,11 @@ export const enMore: Record<string, string> = {
   "Đã gỡ liên kết": "Unlinked",
   "Mã không đúng hoặc đã hết hạn. Hỏi con mã mới trong Cài đặt.": "The code is wrong or has expired. Ask your child for a new one in Settings.",
   "Bạn nhập sai mã quá nhiều lần. Thử lại sau một giờ.": "Too many wrong codes. Try again in an hour.",
+  // Renewals go through once; packages that cannot be settled are listed for administrators.
+  "Gia hạn thêm {n} buổi? Hệ thống sẽ giữ {amount} trong ví của bạn.": "Add {n} lessons? {amount} will be held in your wallet.",
+  "Gói này vừa được gia hạn. Xem lại số buổi trước khi gia hạn thêm.": "This package was just renewed. Check the number of lessons before renewing again.",
+  "Trang này đã cũ. Tải lại trang rồi gia hạn.": "This page is out of date. Reload it, then renew.",
+  "{n} gói học không quyết toán được. Mở Hệ thống để xem.": "{n} packages could not be settled. Open System to see them.",
+  "chưa quyết toán, gói giữ {held}đ: {error}": "not settled, package holds {held}đ: {error}",
+  "từ {time}": "since {time}",
 };

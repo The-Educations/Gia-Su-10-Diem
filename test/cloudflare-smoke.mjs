@@ -31,6 +31,12 @@ for (const path of ['/', '/app/tutors', '/app/auth', '/app/library', '/app/calen
  const html = await page.text();
  assert.ok(path === '/' ? html.includes('learning-journey') : html.includes('id="root"'), path);
 }
+// The Worker's own reads for public pages once shared one 240-a-minute allowance and turned into 503 for everyone.
+const maps = [];
+for (let i = 0; i < 10; i++) maps.push(...await Promise.all(Array.from({length: 10}, async () => { const r = await fetch(base + '/sitemap.xml'); await r.arrayBuffer(); return r.status; })));
+assert.deepEqual([...new Set(maps)], [200], 'a busy minute must not break the sitemap');
+const noTutor = await fetch(base + '/app/tutors/999999');
+assert.equal(noTutor.status, 200); assert.match(noTutor.headers.get('x-robots-tag'), /noindex/);
 for (const path of ['/favicon.ico', '/apple-touch-icon.png', '/favicon-32.png', '/assets/brand-icon-20261031.svg', '/assets/brand-icon-20261031.png']) {
  const icon = await fetch(base + path);
  assert.equal(icon.status, 200, path);

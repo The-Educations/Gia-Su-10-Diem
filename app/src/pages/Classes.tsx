@@ -152,7 +152,8 @@ export function ClassDetail() {
     { t } = useI18n(),
     [params, setParams] = useSearchParams(),
     result = useLoad<ClassInfo>(`/classes/${id}`),
-    [renewing, setRenewing] = useState(4);
+    [renewing, setRenewing] = useState(4),
+    [renewBusy, setRenewBusy] = useState(false);
   if (result.loading) return <Loading />;
   if (result.error || !result.data) return <ErrorState error={result.error} retry={result.reload} />;
   const c = result.data, tutor = user?.id === c.tutor_id || user?.role === "admin", parent = user?.learner_type === "parent",
@@ -252,11 +253,15 @@ export function ClassDetail() {
           {me && !me.trial && me.status === "active" && (
             <form className="renew-form" onSubmit={async (e) => {
               e.preventDefault();
-              try { await api(`/members/${me.id}/renew`, "POST", { sessions: renewing }); celebrate(e.currentTarget as HTMLElement); toast.success(t("Đã gia hạn {n} buổi", { n: renewing })); result.reload(); }
+              const form = e.currentTarget;
+              if (renewBusy || !confirm(t("Gia hạn thêm {n} buổi? Hệ thống sẽ giữ {amount} trong ví của bạn.", { n: renewing, amount: money(renewing * me.rate) }))) return;
+              setRenewBusy(true);
+              try { await api(`/members/${me.id}/renew`, "POST", { sessions: renewing, from_total: me.sessions_total }); celebrate(form); toast.success(t("Đã gia hạn {n} buổi", { n: renewing })); }
               catch (err) { toast.error((err as Error).message); }
+              finally { setRenewBusy(false); result.reload(); }
             }}>
               <Field><FieldLabel htmlFor="renew">{t("Gia hạn thêm (buổi)")}</FieldLabel><Input id="renew" type="number" min={1} max={60} value={renewing} onChange={(e) => setRenewing(Number(e.target.value))} /></Field>
-              <Button type="submit">{t("Gia hạn {amount}", { amount: money(renewing * me.rate) })}</Button>
+              <Submit busy={renewBusy}>{t("Gia hạn {amount}", { amount: money(renewing * me.rate) })}</Submit>
             </form>
           )}
           {me && me.status === "ended" && <Review memberId={me.id} initial={me.review} rating={me.published_rating} />}
