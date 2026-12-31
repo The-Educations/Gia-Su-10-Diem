@@ -59,25 +59,6 @@ export function migrateClasses(db) {
   for (const [col, ddl] of [["reported", "INTEGER NOT NULL DEFAULT 0"], ["reported_reason", "TEXT"], ["reported_by", "INTEGER"], ["hidden", "INTEGER NOT NULL DEFAULT 0"], ["reply", "TEXT"], ["reply_at", "TEXT"]])
     if (!cm.includes(col)) db.exec(`ALTER TABLE class_members ADD COLUMN ${col} ${ddl}`);
   repairPublishedRatings(db);
-  repairShortPackages(db);
-}
-
-// Renewing used to schedule fewer lessons than were paid for. An active package can only be short because
-// of that, so schedule the missing lessons now (the money for them is still held) and tell both sides.
-// A package that cannot be completed (e.g. a clash) is left for an administrator; nothing is half written.
-function repairShortPackages(db) {
-  const short = all(db, `SELECT m.id,m.class_id,m.student_id,m.sessions_total,COUNT(sm.session_id) AS n FROM class_members m
-    LEFT JOIN session_members sm ON sm.member_id=m.id WHERE m.status='active' GROUP BY m.id HAVING n < m.sessions_total`);
-  for (const m of short) {
-    try {
-      const cls = one(db, "SELECT * FROM classes WHERE id=?", m.class_id);
-      const missing = m.sessions_total - m.n;
-      attachSessions(db, cls, m.id, missing, m.student_id);
-      for (const uid of [m.student_id, cls.tutor_id]) notify(db, uid, "package_repaired", { subject: String(missing), link: `/classes/${m.class_id}` });
-    } catch (e) {
-      console.error("repairShortPackages", m.id, e.message);
-    }
-  }
 }
 
 // Ended packages once averaged stars given to lessons that never happened (cancelled or reported).
