@@ -43,10 +43,15 @@ export function failUnlessTeaches(db, tutorId, subjectId, mode, bySelf) {
     fail(400, bySelf ? "Hồ sơ của bạn chưa nhận hình thức học này." : `Gia sư chỉ dạy ${t.mode === "online" ? "trực tuyến" : "trực tiếp"}.`);
 }
 
+// An offer whose money could not be released stays pending in the database until administrators fix it,
+// but its time is up all the same: nobody can answer it any more.
+const outOfTime = (p) => p.status === "pending" && p.expires_at < new Date().toISOString();
+
 export function proposalView(db, rows, viewer) {
   const fee = settings(db).fee_percent;
   return rows.map((p) => ({
     ...p,
+    status: outOfTime(p) ? "expired" : p.status,
     schedule: JSON.parse(p.schedule),
     payout: Math.round(p.total * (1 - fee / 100)),
     fee_percent: fee,
@@ -129,7 +134,7 @@ export function registerProposals(app, db, auth, audit, { expireProposals }) {
       const p = get(id);
       const actor = req.user.id;
       if (!p || ![p.student_id, p.tutor_id].includes(actor)) fail(404, "Không tìm thấy đề nghị.");
-      if (p.status !== "pending") fail(409, "Đề nghị đã được xử lý hoặc hết hạn.");
+      if (p.status !== "pending" || outOfTime(p)) fail(409, "Đề nghị đã được xử lý hoặc hết hạn.");
       const recipient = p.sender === "student" ? p.tutor_id : p.student_id, sender = p.sender === "student" ? p.student_id : p.tutor_id;
       if (action === "withdraw" ? actor !== sender : actor !== recipient) fail(403, action === "withdraw" ? "Chỉ người gửi rút được đề nghị." : "Chỉ người nhận trả lời được đề nghị.");
       const status = { accept: "accepted", decline: "declined", withdraw: "withdrawn" }[action];

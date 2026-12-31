@@ -329,3 +329,19 @@ export function transaction(db, callback) {
   }
 }
 
+// Shared steps that run on other people's requests take one record at a time. A record whose money does not
+// add up is left exactly as it was and noted in `table` for the administrators, instead of failing the request.
+// The note goes away by itself once the step works.
+export function transactionOrNote(db, table, column, id, callback) {
+  try {
+    transaction(db, () => {
+      callback();
+      run(db, `DELETE FROM ${table} WHERE ${column}=?`, id);
+    });
+  } catch (e) {
+    const error = String(e?.message || e).slice(0, 300);
+    if (run(db, `INSERT INTO ${table}(${column},error) VALUES (?,?) ON CONFLICT(${column}) DO UPDATE SET error=excluded.error WHERE error!=excluded.error`, id, error).changes)
+      console.error(`${table}: ${column} ${id}:`, error);
+  }
+}
+

@@ -1137,3 +1137,46 @@ test("page reads have their own allowance per visitor, so one visitor cannot use
   assert.ok(await hit("page:203.0.113.1", 1) === 1, "but not without end");
   assert.equal(await hit("page:203.0.113.2", 5), 0, "and another visitor is unaffected");
 });
+
+// Same as N11, for offers that ran out of time: the money goes back one offer at a time.
+test("one expired offer whose money cannot be released does not break wallets and offers for others", async (t) => {
+  const { db, client } = await fixture(t);
+  const student = client(), other = client(), tutor = client(), admin = client();
+  const learner = await student.login("student"), second = await other.login(extraStudent(db, "second")), teacher = await tutor.login("chau");
+  await admin.login("admin");
+  fund(db, learner.id); fund(db, second.id);
+  const broken = (await offer(student, teacher.id)).data.id, healthy = (await offer(other, teacher.id)).data.id;
+  run(db, "UPDATE proposals SET expires_at=? WHERE id IN (?,?)", new Date(Date.now() - HOUR_MS).toISOString(), broken, healthy);
+  run(db, "UPDATE wallets SET held=0 WHERE user_id=?", learner.id); // the offer says 360.000đ is held, the wallet says nothing is
+  const row = (id) => ({ ...one(db, "SELECT status,held FROM proposals WHERE id=?", id) });
+  const entries = (id) => one(db, "SELECT COUNT(*) n FROM wallet_entries WHERE ref=? AND kind='offer_released'", `proposal:${id}`).n;
+  for (const [who, path] of [[other, "/wallet"], [other, "/proposals"], [tutor, "/wallet"], [tutor, "/proposals"], [student, "/wallet"], [student, "/proposals"]]) {
+    const r = await who.request(path);
+    assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.data).slice(0, 200)}`);
+  }
+  // The healthy offer behind it is closed and its money is back.
+  assert.equal(row(healthy).status, "expired");
+  assert.deepEqual({ ...one(db, "SELECT available,held FROM wallets WHERE user_id=?", second.id) }, { available: 10000000, held: 0 });
+  // The broken one keeps its record, reads as expired, and can no longer be accepted, declined or withdrawn.
+  assert.deepEqual(row(broken), { status: "pending", held: 360000 });
+  assert.equal(entries(broken), 0);
+  assert.equal((await tutor.request("/proposals")).data.find((p) => p.id === broken).status, "expired");
+  for (const [who, action] of [[tutor, "accept"], [tutor, "decline"], [student, "withdraw"]]) {
+    const r = await who.request(`/proposals/${broken}`, "PATCH", { action });
+    assert.equal(r.status, 409, `${action}: ${JSON.stringify(r.data)}`);
+  }
+  assert.equal(one(db, "SELECT COUNT(*) n FROM classes c JOIN class_members m ON m.class_id=c.id WHERE m.proposal_id=?", broken).n, 0);
+  assert.deepEqual(row(broken), { status: "pending", held: 360000 });
+  const health = (await admin.request("/admin/health")).data;
+  assert.deepEqual(health.ledger.stuck_offers.map((o) => [o.proposal_id, o.held, o.error]), [[broken, 360000, "Số dư không đủ."]]);
+  assert.equal(health.warnings.find((w) => w.kind === "stuck_offers")?.n, 1);
+  // Once the wallet is put right the offer closes by itself, once, and the warning goes away.
+  run(db, "UPDATE wallets SET held=360000 WHERE user_id=?", learner.id);
+  for (let i = 0; i < 2; i++) assert.equal((await tutor.request("/proposals")).status, 200);
+  assert.equal(row(broken).status, "expired");
+  assert.equal(entries(broken), 1);
+  assert.equal(one(db, "SELECT COUNT(*) n FROM inquiry_messages WHERE context_kind='proposal' AND context_id=? AND body='đề nghị đã hết hạn'", broken).n, 1);
+  const healed = (await admin.request("/admin/health")).data;
+  assert.deepEqual(healed.ledger.stuck_offers, []);
+  assert.ok(!healed.warnings.some((w) => w.kind === "stuck_offers"));
+});
